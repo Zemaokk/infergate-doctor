@@ -5,6 +5,7 @@ import rich
 from dotenv import load_dotenv
 from openai import OpenAI
 
+import agent_learn.tools
 from agent_learn.tools.run_tool_call import run_tool_call
 
 load_dotenv()
@@ -13,42 +14,6 @@ api_key = os.getenv("APIKEY")
 MAX_STEPS = 5
 
 client = OpenAI(base_url="https://api.waytocc.com/v1", api_key=api_key)
-
-get_current_time = {
-    "type": "function",
-    "function": {
-        "name": "get_current_time",
-        "description": "查询当前时间",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "time_zone": {
-                    "type": "string",
-                    "description": "IANA 时区名，如 Asia/Shanghai",
-                }
-            },
-            "required": ["time_zone"],
-        },
-    },
-}
-
-calculator = {
-    "type": "function",
-    "function": {
-        "name": "calculator",
-        "description": "精确计算四则运算表达式，凡涉及数值计算都应调用，不要心算。支持加法、减法、乘法、除法，除此之外的所有运算均不支持，支持括号、小数、负数",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "expression": {
-                    "type": "string",
-                    "description": "数学运算表达式，可以使用 + - * /、括号、整数、小数、负号，例如 (24 - 19) * 60",
-                }
-            },
-            "required": ["expression"],
-        },
-    },
-}
 
 messages = [{"role": "user", "content": "离北京时间今天午夜还有多久？"}]
 
@@ -59,7 +24,7 @@ while count <= MAX_STEPS:
     response = client.chat.completions.create(
         model="gpt-6-luna",
         messages=messages,
-        tools=[get_current_time, calculator],
+        tools=[tool.schema for tool in agent_learn.tools.REGISTRY.values()],
     )
 
     rich.print(response)
@@ -87,7 +52,11 @@ while count <= MAX_STEPS:
         break
 
     for tool_call in response.choices[0].message.tool_calls:
-        messages.append(run_tool_call(tool_call=tool_call.model_dump()))
+        messages.append(
+            run_tool_call(
+                tool_call=tool_call.model_dump(), registry=agent_learn.tools.REGISTRY
+            )
+        )
 else:
     print(f"error: Hit max_steps = {MAX_STEPS}")
 

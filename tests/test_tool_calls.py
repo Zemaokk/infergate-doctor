@@ -9,6 +9,8 @@ import json
 import pytest
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
 
+import agent_learn.tools
+from agent_learn.tools.base import Tool
 from agent_learn.tools.run_tool_call import run_tool_call
 
 
@@ -33,7 +35,10 @@ def assert_is_tool_message(msg: dict, call_id: str) -> None:
 
 
 def test_normal_tool_call():
-    msg = run_tool_call(make_call("calculator", '{"expression": "1+2"}', "call_ok"))
+    msg = run_tool_call(
+        make_call("calculator", '{"expression": "1+2"}', "call_ok"),
+        registry=agent_learn.tools.REGISTRY,
+    )
     assert_is_tool_message(msg, "call_ok")
     assert msg["content"] == "result is 3"
 
@@ -47,13 +52,19 @@ def test_real_sdk_shape():
             "function": {"name": "calculator", "arguments": '{"expression": "6 / 4"}'},
         }
     )
-    msg = run_tool_call(sdk_call.model_dump())
+    msg = run_tool_call(
+        sdk_call.model_dump(),
+        registry=agent_learn.tools.REGISTRY,
+    )
     assert_is_tool_message(msg, "call_sdk")
     assert msg["content"] == "result is 1.5"
 
 
 def test_negative_number_supported():
-    msg = run_tool_call(make_call("calculator", '{"expression": "-3 * 2"}'))
+    msg = run_tool_call(
+        make_call("calculator", '{"expression": "-3 * 2"}'),
+        registry=agent_learn.tools.REGISTRY,
+    )
     assert msg["content"] == "result is -6"
 
 
@@ -68,27 +79,44 @@ def test_negative_number_supported():
         pytest.param("calculator", '{"expr": "1+2"}', id="wrong-arg-name"),
         pytest.param("calculator", "{}", id="missing-arg"),
         pytest.param("calculator", '"1+2"', id="arguments-not-object"),
-        pytest.param("calculator", '{"expression": "2 ** 10"}', id="unsupported-operator"),
-        pytest.param("get_current_time", '{"time_zone": "Mars/Base"}', id="bad-timezone"),
+        pytest.param(
+            "calculator", '{"expression": "2 ** 10"}', id="unsupported-operator"
+        ),
+        pytest.param(
+            "get_current_time", '{"time_zone": "Mars/Base"}', id="bad-timezone"
+        ),
     ],
 )
 def test_error_paths_return_error_message(name, arguments):
-    msg = run_tool_call(make_call(name, arguments, "call_err"))
+    msg = run_tool_call(
+        make_call(name, arguments, "call_err"),
+        registry=agent_learn.tools.REGISTRY,
+    )
     assert_is_tool_message(msg, "call_err")
     assert msg["content"].startswith("error")
 
 
 def test_unknown_tool_names_the_tool():
-    msg = run_tool_call(make_call("unknown_tool", "{}"))
+    msg = run_tool_call(
+        make_call("unknown_tool", "{}"),
+        registry=agent_learn.tools.REGISTRY,
+    )
     assert "unknown_tool" in msg["content"]
 
 
 def test_tool_exception_is_caught_with_injected_registry():
-    """利用 fn_dict 参数注入一个必然失败的假工具。"""
+    """利用 registry 参数注入一个必然失败的假工具。"""
 
     def boom() -> str:
         raise RuntimeError("disk on fire")
 
-    msg = run_tool_call(make_call("boom", "{}"), fn_dict={"boom": boom})
+    msg = run_tool_call(
+        make_call("boom", "{}"),
+        registry={
+            "boom": Tool(
+                name="boom", description="boom_description", parameters={}, fn=boom
+            )
+        },
+    )
     assert_is_tool_message(msg, "call_test")
     assert "disk on fire" in msg["content"]
