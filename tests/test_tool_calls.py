@@ -35,12 +35,14 @@ def assert_is_tool_message(msg: dict, call_id: str) -> None:
 
 
 def test_normal_tool_call():
-    msg = run_tool_call(
+    tool_result = run_tool_call(
         make_call("calculator", '{"expression": "1+2"}', "call_ok"),
         registry=agent_learn.tools.REGISTRY,
     )
-    assert_is_tool_message(msg, "call_ok")
-    assert msg["content"] == "result is 3"
+    assert_is_tool_message(tool_result.message, "call_ok")
+    assert tool_result.message["content"] == "result is 3"
+    assert tool_result.is_error is False
+    assert tool_result.error is None
 
 
 def test_real_sdk_shape():
@@ -52,20 +54,24 @@ def test_real_sdk_shape():
             "function": {"name": "calculator", "arguments": '{"expression": "6 / 4"}'},
         }
     )
-    msg = run_tool_call(
+    tool_result = run_tool_call(
         sdk_call.model_dump(),
         registry=agent_learn.tools.REGISTRY,
     )
-    assert_is_tool_message(msg, "call_sdk")
-    assert msg["content"] == "result is 1.5"
+    assert_is_tool_message(tool_result.message, "call_sdk")
+    assert tool_result.message["content"] == "result is 1.5"
+    assert tool_result.is_error is False
+    assert tool_result.error is None
 
 
 def test_negative_number_supported():
-    msg = run_tool_call(
+    tool_result = run_tool_call(
         make_call("calculator", '{"expression": "-3 * 2"}'),
         registry=agent_learn.tools.REGISTRY,
     )
-    assert msg["content"] == "result is -6"
+    assert tool_result.message["content"] == "result is -6"
+    assert tool_result.is_error is False
+    assert tool_result.error is None
 
 
 # ---------- 错误路径：都应返回 error 文本，而不是抛异常 ----------
@@ -88,20 +94,24 @@ def test_negative_number_supported():
     ],
 )
 def test_error_paths_return_error_message(name, arguments):
-    msg = run_tool_call(
+    tool_result = run_tool_call(
         make_call(name, arguments, "call_err"),
         registry=agent_learn.tools.REGISTRY,
     )
-    assert_is_tool_message(msg, "call_err")
-    assert msg["content"].startswith("error")
+    assert_is_tool_message(tool_result.message, "call_err")
+    assert tool_result.message["content"].startswith("error")
+    assert tool_result.error is not None
+    assert tool_result.is_error is True
 
 
 def test_unknown_tool_names_the_tool():
-    msg = run_tool_call(
+    tool_result = run_tool_call(
         make_call("unknown_tool", "{}"),
         registry=agent_learn.tools.REGISTRY,
     )
-    assert "unknown_tool" in msg["content"]
+    assert "unknown_tool" in tool_result.message["content"]
+    assert tool_result.error is not None
+    assert tool_result.is_error is True
 
 
 def test_tool_exception_is_caught_with_injected_registry():
@@ -110,7 +120,7 @@ def test_tool_exception_is_caught_with_injected_registry():
     def boom() -> str:
         raise RuntimeError("disk on fire")
 
-    msg = run_tool_call(
+    tool_result = run_tool_call(
         make_call("boom", "{}"),
         registry={
             "boom": Tool(
@@ -118,5 +128,9 @@ def test_tool_exception_is_caught_with_injected_registry():
             )
         },
     )
-    assert_is_tool_message(msg, "call_test")
-    assert "disk on fire" in msg["content"]
+    assert_is_tool_message(tool_result.message, "call_test")
+    assert "disk on fire" in tool_result.message["content"]
+    assert tool_result.error is not None
+    assert tool_result.is_error is True
+
+    assert "RuntimeError" in tool_result.error

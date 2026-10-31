@@ -70,7 +70,7 @@ def run_agent(
                 run_tool_call(
                     tool_call=tool_call.model_dump(),
                     registry=registry,
-                )
+                ).message
             )
 
     return AgentResult(
