@@ -1,6 +1,7 @@
 import os
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -8,6 +9,7 @@ from openai import APIError, OpenAI
 
 import agent_learn.tools
 from agent_learn.tools.run_tool_call import run_tool_call
+from agent_learn.tracing import Tracer
 
 
 @dataclass(frozen=True)
@@ -19,66 +21,135 @@ class AgentResult:
 
 
 def run_agent(
-    question: str, *, client, model: str, registry: dict, max_steps: int = 5
+    question: str,
+    *,
+    client,
+    model: str,
+    registry: dict,
+    tracer: Tracer,
+    max_steps: int = 5,
 ) -> AgentResult:
     messages = [{"role": "user", "content": question}]
-    count = 1
-    while count <= max_steps:
-        count += 1
+    count = 0
 
-        response = client.chat.completions.create(
-            model=model,
+    with tracer.span(
+        name="agent.run",
+        attributes={
+            "model": model,
+            "maxsteps": max_steps,
+        },
+    ) as span_agent_run:
+        while count < max_steps:
+            count += 1
+
+            with tracer.span(
+                name="step", parent=span_agent_run, attributes={"index": count}
+            ) as span_step:
+                with tracer.span(
+                    name="llm.chat", parent=span_step, attributes={"model": model}
+                ) as span_llm_chat:
+                    response = client.chat.completions.create(
+                        model=model,
+                        messages=messages,
+                        tools=[tool.schema for tool in registry.values()],
+                    )
+
+                    # 更新 llm.chat 的 span 参数
+                    span_llm_chat.attributes.update(
+                        {
+                            "finish_reason": response.choices[0].finish_reason,
+                            "prompt_tokens": response.usage.prompt_tokens,
+                            "completion_tokens": response.usage.completion_tokens,
+                            "tool_calls_num": len(
+                                response.choices[0].message.tool_calls
+                            )
+                            if response.choices[0].message.tool_calls is not None
+                            else 0,
+                        }
+                    )
+
+                    # 拼装 assistant message
+                    messages.append(
+                        {
+                            "role": response.choices[0].message.role,
+                            "content": response.choices[0].message.content,
+                            "tool_calls": [
+                                tool_call.model_dump()
+                                for tool_call in response.choices[0].message.tool_calls
+                            ]
+                            if response.choices[0].message.tool_calls is not None
+                            else None,
+                        }
+                    )
+
+                    # 处理异常 finish_reason
+                    if response.choices[0].finish_reason not in ("tool_calls", "stop"):
+                        span_llm_chat.status = "ERROR"  # 记录 llm.chat 的错误
+                        span_step.status = "ERROR"
+                        span_agent_run.status = "ERROR"
+                        span_agent_run.attributes.update(
+                            {
+                                "result_status": "abnormal_finish",
+                                "actual_step_count": count,
+                            }
+                        )
+                        return AgentResult(
+                            content=None,
+                            status="abnormal_finish",
+                            messages=messages,
+                            api_finish_reason=response.choices[0].finish_reason,
+                        )
+
+                # 如果 tool_calls 为空，agentic loop 结束返回
+                if response.choices[0].message.tool_calls is None:
+                    span_agent_run.attributes.update(
+                        {"result_status": "completed", "actual_step_count": count}
+                    )
+                    return AgentResult(
+                        content=response.choices[0].message.content,
+                        status="completed",
+                        messages=messages,
+                        api_finish_reason=response.choices[0].finish_reason,
+                    )
+
+                # 执行工具，并组装上下文
+                for tool_call in response.choices[0].message.tool_calls:
+                    with tracer.span(
+                        name=f"tool.{tool_call.function.name}", parent=span_step
+                    ) as span_tool_call:
+                        span_tool_call.attributes.update(
+                            {
+                                "tool_call_id": tool_call.id,
+                                "arguments": tool_call.function.arguments,
+                            }
+                        )
+                        tool_result = run_tool_call(
+                            tool_call=tool_call.model_dump(),
+                            registry=registry,
+                        )
+                        messages.append(tool_result.message)
+
+                        # 更新 tool.<name> 参数
+                        span_tool_call.attributes.update(
+                            {"is_error": tool_result.is_error}
+                        )
+                        if tool_result.is_error:
+                            span_tool_call.status = "ERROR"
+                            span_tool_call.attributes.update(
+                                {"error": tool_result.error}
+                            )
+
+        # 处理达到 max_steps 的情况
+        span_agent_run.status = "ERROR"
+        span_agent_run.attributes.update(
+            {"result_status": "max_steps", "actual_step_count": count}
+        )
+        return AgentResult(
+            content=None,
+            status="max_steps",
             messages=messages,
-            tools=[tool.schema for tool in registry.values()],
+            api_finish_reason=response.choices[0].finish_reason,
         )
-
-        # 拼装 assistant message
-        messages.append(
-            {
-                "role": response.choices[0].message.role,
-                "content": response.choices[0].message.content,
-                "tool_calls": [
-                    tool_call.model_dump()
-                    for tool_call in response.choices[0].message.tool_calls
-                ]
-                if response.choices[0].message.tool_calls is not None
-                else None,
-            }
-        )
-
-        # 处理异常 finish_reason
-        if response.choices[0].finish_reason not in ("tool_calls", "stop"):
-            return AgentResult(
-                content=None,
-                status="abnormal_finish",
-                messages=messages,
-                api_finish_reason=response.choices[0].finish_reason,
-            )
-
-        # 如果 tool_calls 为空，agentic loop 结束返回
-        if response.choices[0].message.tool_calls is None:
-            return AgentResult(
-                content=response.choices[0].message.content,
-                status="completed",
-                messages=messages,
-                api_finish_reason=response.choices[0].finish_reason,
-            )
-
-        # 执行工具，并组装上下文
-        for tool_call in response.choices[0].message.tool_calls:
-            messages.append(
-                run_tool_call(
-                    tool_call=tool_call.model_dump(),
-                    registry=registry,
-                ).message
-            )
-
-    return AgentResult(
-        content=None,
-        status="max_steps",
-        messages=messages,
-        api_finish_reason=response.choices[0].finish_reason,
-    )
 
 
 def main():
@@ -88,6 +159,7 @@ def main():
     model = os.getenv("MODEL")
 
     client = OpenAI(base_url=base_url, api_key=api_key, max_retries=5)
+    tracer = Tracer()
     max_steps = 5
     try:
         res = run_agent(
@@ -95,12 +167,18 @@ def main():
             client=client,
             model=model,
             registry=agent_learn.tools.REGISTRY,
+            tracer=tracer,
             max_steps=max_steps,
         )
     # 异常，捕获 api 错误
     except APIError as e:
         print(f"error: {e}")
         sys.exit(1)
+    finally:
+        output_path = Path(f"traces/{tracer.trace_id}.json")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(tracer.to_json())
 
     # 成功路径
     if res.status == "completed":

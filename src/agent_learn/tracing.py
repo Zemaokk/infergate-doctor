@@ -16,6 +16,12 @@ class Span:
     start: float
     end: float | None = None
     duration: float | None = None
+
+    # span 的 attributes
+    # agent.run   根节点             attributes: model, maxsteps, result_status, actual_step_count
+    # step        parent: agent.run attributes: index（第几步，从 1 开始）
+    # llm.chat:   parent: step      attributes: model, finish_reason, prompt_tokens, completion_tokens, tool_calls_num
+    # tool.<name> parent: step      attributes: tool_call_id, arguments, is_error, (error)
     attributes: dict = field(default_factory=dict)
 
     status: Literal["UNSET", "OK", "ERROR"] = "UNSET"  # UNSET: 没有消息就是好消息
