@@ -68,7 +68,7 @@ def run_agent(
                         }
                     )
 
-                    # 拼装 assistant message
+                    # 拼装 assistant message 到 messages 里面
                     messages.append(
                         {
                             "role": response.choices[0].message.role,

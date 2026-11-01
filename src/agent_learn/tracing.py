@@ -30,7 +30,7 @@ class Span:
 class Tracer:
     def __init__(self):
         self.trace_id = uuid.uuid4().hex
-        self.spans = []
+        self.spans: list[Span] = []
 
     @contextmanager
     def span(

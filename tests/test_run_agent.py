@@ -1,0 +1,260 @@
+import copy
+import json
+import types
+
+from openai.types.chat import ChatCompletion
+
+import agent_learn.tools
+from agent_learn.main import run_agent
+from agent_learn.tracing import Span, Tracer
+
+
+def tool_call_response(name: str, arguments: dict, call_id: str) -> ChatCompletion:
+    args_str = json.dumps(arguments)
+    return ChatCompletion.model_validate(
+        {
+            "id": "chatcmpl-abc123",
+            "object": "chat.completion",
+            "created": 1699896916,
+            "model": "gpt-6-astra",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": call_id,
+                                "type": "function",
+                                "function": {
+                                    "name": name,
+                                    "arguments": args_str,
+                                },
+                            }
+                        ],
+                    },
+                    "logprobs": None,
+                    "finish_reason": "tool_calls",
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 82,
+                "completion_tokens": 17,
+                "total_tokens": 99,
+                "completion_tokens_details": {
+                    "reasoning_tokens": 0,
+                    "accepted_prediction_tokens": 0,
+                    "rejected_prediction_tokens": 0,
+                },
+            },
+        }
+    )
+
+
+def text_response(content: str, finish_reason: str = "stop") -> ChatCompletion:
+    return ChatCompletion.model_validate(
+        {
+            "id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT",
+            "object": "chat.completion",
+            "created": 1741569952,
+            "model": "gpt-6-astra",
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": content,
+                        "refusal": None,
+                        "annotations": [],
+                    },
+                    "logprobs": None,
+                    "finish_reason": finish_reason,
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 19,
+                "completion_tokens": 10,
+                "total_tokens": 29,
+                "prompt_tokens_details": {"cached_tokens": 0, "audio_tokens": 0},
+                "completion_tokens_details": {
+                    "reasoning_tokens": 0,
+                    "audio_tokens": 0,
+                    "accepted_prediction_tokens": 0,
+                    "rejected_prediction_tokens": 0,
+                },
+            },
+            "service_tier": "default",
+        }
+    )
+
+
+def spans_named(spans: list[Span], name: str) -> list[Span]:
+    return [s for s in spans if s.name == name]
+
+
+class FakeCompletions:
+    def __init__(self, responses: list[ChatCompletion]):
+        self.responses = responses
+        self.calls = []
+
+    def create(self, **kwargs):
+        self.calls.append(copy.deepcopy(kwargs))
+        return self.responses.pop(0)
+
+
+# 正常完成：调用计算器 1+2 → 文本"答案是 3"
+def test_normal_path():
+    fake = FakeCompletions(
+        responses=[
+            tool_call_response(
+                name="calculator",
+                arguments={"expression": "1+2"},
+                call_id="call_calculator_abc",
+            ),
+            text_response(
+                content="答案是 3",
+            ),
+        ]
+    )
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    t = Tracer()
+    result = run_agent(
+        question="1+2等于几",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=t,
+    )
+
+    # 检查 agent result
+    assert result.status == "completed"
+    assert result.content == "答案是 3"
+
+    # 检查 harness 添加的 tool_result message
+    assert fake.calls[1]["messages"][2]["role"] == "tool"
+    assert fake.calls[1]["messages"][2]["tool_call_id"] == "call_calculator_abc"
+
+    # 检查 span 父子关系
+    for s in spans_named(t.spans, name="step"):
+        assert s.parent_id == t.spans[0].span_id
+    assert (
+        spans_named(t.spans, name="llm.chat")[0].parent_id
+        == spans_named(t.spans, name="tool.calculator")[0].parent_id
+        == spans_named(t.spans, name="step")[0].span_id
+    )
+    assert (
+        spans_named(t.spans, name="llm.chat")[1].parent_id
+        == spans_named(t.spans, name="step")[1].span_id
+    )
+
+    # 检查 span_step 的 index
+    for i in range(2):
+        assert spans_named(t.spans, name="step")[i].attributes["index"] == i + 1
+
+
+# 错误：达到 step 上限
+def test_max_step():
+    fake = FakeCompletions(
+        responses=[
+            tool_call_response(
+                name="calculator",
+                arguments={"expression": "1+2"},
+                call_id="call_calculator_abc",
+            ),
+        ]
+        * 2
+    )
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    t = Tracer()
+    result = run_agent(
+        question="1+2等于几",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=t,
+        max_steps=2,
+    )
+
+    # 检查 agent result
+    assert result.status == "max_steps"
+
+    # 检查 span
+    assert len(spans_named(t.spans, name="step")) == 2
+    assert t.spans[0].status == "ERROR"
+
+
+# 错误：被截断
+def test_api_length():
+    fake = FakeCompletions(
+        responses=[
+            text_response(
+                content="被截断文本",
+                finish_reason="length",
+            )
+        ]
+    )
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    t = Tracer()
+    result = run_agent(
+        question="1+2等于几",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=t,
+    )
+
+    # 检查 agent result
+    assert result.status == "abnormal_finish"
+    assert result.messages[1]["content"] == "被截断文本"
+
+    # 检查 span status
+    assert len(t.spans) == 3
+    for i in range(3):
+        assert t.spans[i].status == "ERROR"
+
+
+# 工具出错：调用不存在的工具 → 文本。工具失败不等于 Agent 失败
+def test_tool_error_does_not_fail_agent():
+    fake = FakeCompletions(
+        responses=[
+            tool_call_response(
+                name="unknown_tool",
+                arguments={"x": 1},
+                call_id="call_unknown_abc",
+            ),
+            text_response(content="抱歉，没有这个工具"),
+        ]
+    )
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    t = Tracer()
+    result = run_agent(
+        question="用一个不存在的工具",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=t,
+    )
+
+    # Agent 本身正常完成
+    assert result.status == "completed"
+    assert result.content == "抱歉，没有这个工具"
+
+    # 错误作为 tool 消息回送给了模型，而且 id 配对
+    tool_msg = fake.calls[1]["messages"][2]
+    assert tool_msg["role"] == "tool"
+    assert tool_msg["tool_call_id"] == "call_unknown_abc"
+    assert "unknown_tool" in tool_msg["content"]
+
+    # 只有工具 span 是 ERROR，错误没有向上蔓延
+    tool_spans = spans_named(t.spans, name="tool.unknown_tool")
+    assert len(tool_spans) == 1
+    assert tool_spans[0].status == "ERROR"
+    assert tool_spans[0].attributes["is_error"] is True
+    assert tool_spans[0].attributes["error"].startswith("UnknownTool")
+    assert tool_spans[0].attributes["tool_call_id"] == "call_unknown_abc"
+
+    assert spans_named(t.spans, name="agent.run")[0].status != "ERROR"
+    for name in ("step", "llm.chat"):
+        for s in spans_named(t.spans, name=name):
+            assert s.status != "ERROR"
