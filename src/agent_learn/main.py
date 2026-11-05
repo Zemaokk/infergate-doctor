@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import httpx2
 from dotenv import load_dotenv
 from openai import APIError, OpenAI
 
 import agent_learn.tools
 from agent_learn.tools.run_tool_call import run_tool_call
+from agent_learn.tools.tool_use_context import ToolUseContext
 from agent_learn.tracing import Tracer
 
 
@@ -27,6 +29,7 @@ def run_agent(
     model: str,
     registry: dict,
     tracer: Tracer,
+    context: ToolUseContext,
     max_steps: int = 5,
 ) -> AgentResult:
     messages = [{"role": "user", "content": question}]
@@ -124,8 +127,9 @@ def run_agent(
                             }
                         )
                         tool_result = run_tool_call(
-                            tool_call=tool_call.model_dump(),
+                            tool_call=tool_call,
                             registry=registry,
+                            context=context,
                         )
                         messages.append(tool_result.message)
 
@@ -159,6 +163,10 @@ def main():
     model = os.getenv("MODEL")
 
     client = OpenAI(base_url=base_url, api_key=api_key, max_retries=5)
+    http_client = httpx2.Client(timeout=10.0)
+    context = ToolUseContext(
+        http_client=http_client, prometheus_url=os.getenv("PROM_QL_URL")
+    )
     tracer = Tracer()
     max_steps = 5
     try:
@@ -168,6 +176,7 @@ def main():
             model=model,
             registry=agent_learn.tools.REGISTRY,
             tracer=tracer,
+            context=context,
             max_steps=max_steps,
         )
     # 异常，捕获 api 错误
@@ -175,6 +184,7 @@ def main():
         print(f"error: {e}")
         sys.exit(1)
     finally:
+        http_client.close()
         output_path = Path(f"traces/{tracer.trace_id}.json")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:

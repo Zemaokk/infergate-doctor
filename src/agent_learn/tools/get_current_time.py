@@ -1,26 +1,26 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from agent_learn.tools.base import Tool
+from agent_learn.tools.tool_use_context import ToolUseContext
 
 
-def get_current_time(time_zone: str) -> str:
-    tz = ZoneInfo(time_zone)
+class CurrentTimeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    time_zone: str = Field(description="IANA 时区名", examples=["Asia/Shanghai"])
+
+
+def get_current_time(params: CurrentTimeInput, context: ToolUseContext) -> str:
+    tz = ZoneInfo(params.time_zone)
     return f"result is {datetime.now(tz=tz)}"
 
 
 CURRENT_TIME = Tool(
     name="get_current_time",
     description="查询当前时间",
-    parameters={
-        "type": "object",
-        "properties": {
-            "time_zone": {
-                "type": "string",
-                "description": "IANA 时区名，如 Asia/Shanghai",
-            }
-        },
-        "required": ["time_zone"],
-    },
+    input_schema=CurrentTimeInput,
     fn=get_current_time,
 )

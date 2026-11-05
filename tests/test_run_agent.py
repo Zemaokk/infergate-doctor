@@ -6,6 +6,7 @@ from openai.types.chat import ChatCompletion
 
 import agent_learn.tools
 from agent_learn.main import run_agent
+from agent_learn.tools.tool_use_context import ToolUseContext
 from agent_learn.tracing import Span, Tracer
 
 
@@ -125,6 +126,7 @@ def test_normal_path():
         model="gpt-6-astra",
         registry=agent_learn.tools.REGISTRY,
         tracer=t,
+        context=ToolUseContext(),
     )
 
     # 检查 agent result
@@ -173,6 +175,7 @@ def test_max_step():
         model="gpt-6-astra",
         registry=agent_learn.tools.REGISTRY,
         tracer=t,
+        context=ToolUseContext(),
         max_steps=2,
     )
 
@@ -202,6 +205,7 @@ def test_api_length():
         model="gpt-6-astra",
         registry=agent_learn.tools.REGISTRY,
         tracer=t,
+        context=ToolUseContext(),
     )
 
     # 检查 agent result
@@ -234,6 +238,7 @@ def test_tool_error_does_not_fail_agent():
         model="gpt-6-astra",
         registry=agent_learn.tools.REGISTRY,
         tracer=t,
+        context=ToolUseContext(),
     )
 
     # Agent 本身正常完成
