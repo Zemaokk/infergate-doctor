@@ -3,6 +3,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 import httpx2
 from dotenv import load_dotenv
@@ -162,16 +163,22 @@ def main():
     base_url = os.getenv("BASEURL")
     model = os.getenv("MODEL")
 
+    prom_url = os.getenv("PROM_QL_URL")
+    # 检验一下 PROM_QL_URL
+    parsed = urlparse(prom_url or "")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        print(f"error: PROM_QL_URL must look like http://host:port, got {prom_url!r}")
+        sys.exit(1)
+
     client = OpenAI(base_url=base_url, api_key=api_key, max_retries=5)
     http_client = httpx2.Client(timeout=10.0)
-    context = ToolUseContext(
-        http_client=http_client, prometheus_url=os.getenv("PROM_QL_URL")
-    )
+    context = ToolUseContext(http_client=http_client, prometheus_url=prom_url)
+
     tracer = Tracer()
     max_steps = 5
     try:
         res = run_agent(
-            question="距离北京时间今天午夜还有多久？",
+            question="InferGate 现在健康吗",
             client=client,
             model=model,
             registry=agent_learn.tools.REGISTRY,

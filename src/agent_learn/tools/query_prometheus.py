@@ -1,17 +1,24 @@
+import datetime
+from collections import defaultdict
 from typing import Any, Literal
 
+import httpx2
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_learn.tools.base import Tool
 from agent_learn.tools.tool_use_context import ToolUseContext
 
-# 尚未完成：输出格式化、空结果提示、连接失败的错误信息。未加入 REGISTRY。
+# 未加入 REGISTRY。
+
+# TODO(logs tool): 日志输出长且无结构，考虑用小模型按问题筛选（类似 WebFetch）。
+# 指标结果已结构化，保持确定性格式化：数字是诊断证据，不能经过模型改写。
 
 
 class PrometheusError(Exception): ...
 
 
 class QueryData(BaseModel):
+    resultType: Literal["matrix", "vector", "scalar", "string"]
     result: list[Any] = []
 
 
@@ -38,23 +45,139 @@ class PrometheusQueryInput(BaseModel):
     )
 
 
+TIME_FMT = "%Y-%m-%d %H:%M:%S %z"
+
+
+def _local_time(ts: float) -> datetime.datetime:
+    return datetime.datetime.fromtimestamp(ts).astimezone()
+
+
+def _fmt_value(raw: str) -> str:
+    # Prometheus 把样本值编码成字符串（为了表示 NaN/Inf），先转 float 再取 4 位有效数字
+    return f"{float(raw):.4g}"
+
+
+def _label_prefixes(result: list[dict]) -> list[str]:
+    """每条序列的标签前缀，如 "backend=backend-a "；所有序列都相同的标签省略。
+
+    只有一条序列时保留全部标签，否则模型不知道这个值属于谁。
+    """
+    values_by_label = defaultdict(set)
+    for series in result:
+        for k, val in series.get("metric", {}).items():
+            values_by_label[k].add(val)
+    if len(result) > 1:
+        keep = {k for k, vals in values_by_label.items() if len(vals) > 1}
+    else:
+        keep = set(values_by_label)
+
+    prefixes = []
+    for series in result:
+        metric = series.get("metric", {})
+        parts = [f"{k}={metric[k]} " for k in metric if k in keep]
+        prefixes.append("".join(parts) or "{} ")
+    return prefixes
+
+
+def _truncation_note(total: int, shown: int) -> list[str]:
+    return [f"... and {total - shown} more series\n"] if total > shown else []
+
+
+def format_scalar(result: list) -> str:
+    return (
+        f"evaluated at: {_local_time(result[0]).strftime(TIME_FMT)}\n"
+        f"scalar_value = {_fmt_value(result[1])}\n"
+    )
+
+
+def format_vector(result: list[dict], max_series: int = 20) -> str:
+    msg = [
+        f"evaluated at: {_local_time(result[0]['value'][0]).strftime(TIME_FMT)}\n",
+        f"{len(result)} series:\n",
+    ]
+    for prefix, series in zip(_label_prefixes(result)[:max_series], result):
+        msg.append(f"{prefix}{_fmt_value(series['value'][1])}\n")
+    msg += _truncation_note(len(result), min(len(result), max_series))
+    return "".join(msg)
+
+
+def format_matrix(result: list[dict], max_series: int = 20, max_points: int = 5) -> str:
+    """range vector（如 x[1m]）：每条序列只显示最后 max_points 个原始样本。
+
+    开头提醒模型：counter 的原始样本是累计值，看速率要用 rate()/increase()。
+    """
+    all_ts = [ts for series in result for ts, _ in series["values"]]
+    start, end = _local_time(min(all_ts)), _local_time(max(all_ts))
+    longest = max(len(series["values"]) for series in result)
+    msg = [
+        (
+            "range vector: raw samples, not rates. For counters these are cumulative "
+            "totals; use rate()/increase() to get change over time.\n"
+        ),
+        f"samples from {start.strftime(TIME_FMT)} to {end.strftime('%H:%M:%S')}\n",
+        (
+            f"{len(result)} series, showing at most the last {max_points} of up to "
+            f"{longest} samples each (time=value):\n"
+        ),
+    ]
+    for prefix, series in zip(_label_prefixes(result)[:max_series], result):
+        points = series["values"][-max_points:]
+        samples = "  ".join(
+            f"{_local_time(ts).strftime('%H:%M:%S')}={_fmt_value(v)}"
+            for ts, v in points
+        )
+        msg.append(f"{prefix}{samples}\n")
+    msg += _truncation_note(len(result), min(len(result), max_series))
+    return "".join(msg)
+
+
 def query_prometheus(params: PrometheusQueryInput, context: ToolUseContext) -> str:
     if context.http_client is None or context.prometheus_url is None:
         raise PrometheusError("prometheus is not configured for this agent")
 
     # 超时、连不上会抛异常，由 run_tool_call 转成 tool 消息
-    r = context.http_client.post(
-        url=f"{context.prometheus_url}/api/v1/query", data={"query": params.query}
-    )
+    try:
+        r = context.http_client.post(
+            url=f"{context.prometheus_url}/api/v1/query", data={"query": params.query}
+        )
+    except (httpx2.ConnectError, httpx2.TimeoutException) as e:
+        # 真正连不上或超时：监控系统不可用，改写查询没有用
+        raise PrometheusError(
+            f"cannot reach Prometheus at {context.prometheus_url}: {e}. "
+            "This is a monitoring outage; rewriting the query will not help."
+        ) from e
+    except httpx2.TransportError as e:
+        # 其他传输层错误（如 URL 缺少协议）：不臆断原因，原样给出
+        raise PrometheusError(
+            f"request to Prometheus at {context.prometheus_url} failed: "
+            f"{type(e).__name__}: {e}"
+        ) from e
+    if r.status_code not in (200, 400):
+        raise PrometheusError(f"unexpected HTTP {r.status_code} from Prometheus")
+
     content = InstantQueryResponse.model_validate(r.json())
 
+    # 查询不成功，需要报错
     if not content.is_success:
         raise PrometheusError(content.error or "query failed")
 
+    # 查询成功，结果为空，这里不报错
     if content.is_empty:
-        return "result is empty"
+        return (
+            "0 series matched. Possible causes: wrong metric/label name or value, "
+            "or no traffic observed yet. An empty result is no evidence either way "
+            "about health; check with another query (e.g. up, or a broader selector)."
+        )
 
-    return str(content.model_dump())  # TODO: 按约定格式化
+    if content.data.resultType == "vector":
+        return format_vector(content.data.result)
+    elif content.data.resultType == "scalar":
+        return format_scalar(content.data.result)
+    elif content.data.resultType == "matrix":
+        return format_matrix(content.data.result)
+    else:
+        # string 及未来新增的类型：明确报错，不让函数悄悄返回 None
+        raise PrometheusError(f"unsupported resultType: {content.data.resultType}")
 
 
 DESCRIPTION = """查询 InferGate 网关的 Prometheus 指标（PromQL instant query，取当前时刻的值）。
