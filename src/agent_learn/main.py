@@ -12,7 +12,7 @@ from openai import APIError, OpenAI
 import agent_learn.tools
 from agent_learn.tools.run_tool_call import run_tool_call
 from agent_learn.tools.tool_use_context import ToolUseContext
-from agent_learn.tracing import Tracer
+from agent_learn.tracing import Tracer, trace_filename
 
 
 @dataclass(frozen=True)
@@ -192,7 +192,7 @@ def main():
         sys.exit(1)
     finally:
         http_client.close()
-        output_path = Path(f"traces/{tracer.trace_id}.json")
+        output_path = Path(f"traces/{trace_filename(tracer)}.json")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_path, "w", encoding="utf-8") as f:
             f.write(tracer.to_json())

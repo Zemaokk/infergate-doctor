@@ -67,3 +67,7 @@ class Tracer:
         return json.dumps(
             [asdict(s) for s in self.spans], ensure_ascii=False, indent=2, default=str
         )
+
+
+def trace_filename(trace: Tracer) -> str:
+    return f"{time.strftime('%Y%m%d-%H%M%S')}_{trace.trace_id[:8]}"
