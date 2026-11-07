@@ -157,22 +157,31 @@ def run_agent(
         )
 
 
+def require_http_url(env_name: str) -> str:
+    """读取一个必须是 http(s)://host:port 形式的环境变量，不合法就退出。"""
+    value = os.getenv(env_name)
+    parsed = urlparse(value or "")
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        print(f"error: {env_name} must look like http://host:port, got {value!r}")
+        sys.exit(1)
+    return value.rstrip("/")
+
+
 def main():
     load_dotenv()
     api_key = os.getenv("APIKEY")
     base_url = os.getenv("BASEURL")
     model = os.getenv("MODEL")
 
-    prom_url = os.getenv("PROM_QL_URL")
-    # 检验一下 PROM_QL_URL
-    parsed = urlparse(prom_url or "")
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        print(f"error: PROM_QL_URL must look like http://host:port, got {prom_url!r}")
-        sys.exit(1)
+    # 配置错误在启动时就失败，不交给模型处理
+    prom_url = require_http_url("PROM_QL_URL")
+    jaeger_url = require_http_url("JAEGER_URL")
 
     client = OpenAI(base_url=base_url, api_key=api_key, max_retries=5)
     http_client = httpx2.Client(timeout=10.0)
-    context = ToolUseContext(http_client=http_client, prometheus_url=prom_url)
+    context = ToolUseContext(
+        http_client=http_client, prometheus_url=prom_url, jaeger_url=jaeger_url
+    )
 
     tracer = Tracer()
     max_steps = 5

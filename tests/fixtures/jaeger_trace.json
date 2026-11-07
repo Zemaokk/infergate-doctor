@@ -1,0 +1,76 @@
+{
+  "data": [
+    {
+      "traceID": "7ca28677cac6d66e65087e1fcedf93c4",
+      "spans": [
+        {
+          "traceID": "7ca28677cac6d66e65087e1fcedf93c4",
+          "spanID": "4f457c887f2483f0",
+          "operationName": "backend_attempt",
+          "references": [
+            {
+              "refType": "CHILD_OF",
+              "traceID": "7ca28677cac6d66e65087e1fcedf93c4",
+              "spanID": "0d97df3495c4250e"
+            }
+          ],
+          "startTime": 1793948027907114,
+          "duration": 8353,
+          "tags": [
+            { "key": "otel.scope.name", "type": "string", "value": "infergate" },
+            { "key": "infergate.attempt_index", "type": "int64", "value": 1 },
+            { "key": "infergate.backend_id", "type": "string", "value": "backend-a" },
+            { "key": "infergate.duration_sec", "type": "float64", "value": 0.008517416999893612 },
+            { "key": "infergate.outcome", "type": "string", "value": "completed" },
+            { "key": "infergate.request_id", "type": "string", "value": "6f0e088f55c046b080cde89af65d1922" },
+            { "key": "span.kind", "type": "string", "value": "client" },
+            { "key": "otel.status_code", "type": "string", "value": "OK" }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        },
+        {
+          "traceID": "7ca28677cac6d66e65087e1fcedf93c4",
+          "spanID": "0d97df3495c4250e",
+          "operationName": "POST /v1/chat/completions",
+          "references": [],
+          "startTime": 1793948027904600,
+          "duration": 11238,
+          "tags": [
+            { "key": "otel.scope.name", "type": "string", "value": "infergate" },
+            { "key": "http.request.method", "type": "string", "value": "POST" },
+            { "key": "http.status_code", "type": "int64", "value": 200 },
+            { "key": "http.route", "type": "string", "value": "/v1/chat/completions" },
+            { "key": "infergate.attempt_count", "type": "int64", "value": 1 },
+            { "key": "infergate.cleanup_failed", "type": "bool", "value": false },
+            { "key": "infergate.duration_sec", "type": "float64", "value": 0.012567584000862553 },
+            { "key": "infergate.outcome", "type": "string", "value": "completed" },
+            { "key": "infergate.request_id", "type": "string", "value": "6f0e088f55c046b080cde89af65d1922" },
+            { "key": "span.kind", "type": "string", "value": "server" },
+            { "key": "otel.status_code", "type": "string", "value": "OK" }
+          ],
+          "logs": [],
+          "processID": "p1",
+          "warnings": null
+        }
+      ],
+      "processes": {
+        "p1": {
+          "serviceName": "infergate",
+          "tags": [
+            { "key": "service.instance.id", "type": "string", "value": "6823f888-3bad-4500-bb5b-18c1fda37642" },
+            { "key": "telemetry.sdk.language", "type": "string", "value": "python" },
+            { "key": "telemetry.sdk.name", "type": "string", "value": "opentelemetry" },
+            { "key": "telemetry.sdk.version", "type": "string", "value": "1.45.0" }
+          ]
+        }
+      },
+      "warnings": null
+    }
+  ],
+  "total": 0,
+  "limit": 0,
+  "offset": 0,
+  "errors": null
+}

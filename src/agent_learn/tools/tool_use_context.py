@@ -12,3 +12,4 @@ class ToolUseContext:
 
     http_client: httpx2.Client | None = None
     prometheus_url: str | None = None
+    jaeger_url: str | None = None
