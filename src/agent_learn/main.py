@@ -176,18 +176,22 @@ def main():
     # 配置错误在启动时就失败，不交给模型处理
     prom_url = require_http_url("PROM_QL_URL")
     jaeger_url = require_http_url("JAEGER_URL")
+    loki_url = require_http_url("LOKI_URL")
 
     client = OpenAI(base_url=base_url, api_key=api_key, max_retries=5)
     http_client = httpx2.Client(timeout=10.0)
     context = ToolUseContext(
-        http_client=http_client, prometheus_url=prom_url, jaeger_url=jaeger_url
+        http_client=http_client,
+        prometheus_url=prom_url,
+        jaeger_url=jaeger_url,
+        loki_url=loki_url,
     )
 
     tracer = Tracer()
     max_steps = 5
     try:
         res = run_agent(
-            question="InferGate 现在健康吗",
+            question="InferGate 最近 1 小时有没有失败的请求？找一个失败的请求，告诉我它的耗时花在了哪里。",
             client=client,
             model=model,
             registry=agent_learn.tools.REGISTRY,
