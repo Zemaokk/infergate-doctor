@@ -215,7 +215,7 @@ project：infergate-app（gateway、backend-a、backend-b）、infergate-observa
 - loki_write_sent_entries_total (counter, alloy)：成功送达 Loki 的日志行数。网关有请求而它不增长，说明日志链路断了
 - loki_write_dropped_entries_total (counter, alloy) {reason}：Alloy 放弃发送的行数；ingester_error 表示被 Loki 拒收且不再重试
 - loki_discarded_samples_total (counter, loki) {reason}：Loki 拒收的行数及原因。too_far_behind=比该日志流已有的最新一行早 1 小时以上；greater_than_max_sample_age=早于 7 天前；rate_limited=瞬时写入过多（Alloy 会重试，重试的同一批会被重复计数）
-- 已知现象：应用容器每次（重新）启动后，Alloy 会从头重读该容器的全部历史日志，于是 dropped{reason="ingester_error"} 和 discarded{too_far_behind / greater_than_max_sample_age} 出现一次性的大台阶（瞬时重发量大，同时还会出现 rate_limited），时间与该容器的 changes(container_started_at_seconds[..]) 吻合。被拒的是早已写入过的旧日志，没有日志丢失，日志查询不受影响。只有 dropped 持续增长，或 sent 不增长而网关有请求，才说明日志真的在丢
+- 已知现象：Alloy 重读历史日志时，dropped{reason="ingester_error"} 和 discarded{too_far_behind / greater_than_max_sample_age} 会出现一次性的大台阶（瞬时重发量大，同时还会出现 rate_limited）。重读只发生在 Alloy 首次发现某容器、Alloy 容器被重建或重启（如改配置）、或 Alloy 重启时某应用容器正处于停止状态；应用容器自身的重启不会触发。用 changes(container_started_at_seconds{service="alloy"}[..]) 看 Alloy 是否在台阶出现时启动过。被拒的是早已写入过的旧日志，没有日志丢失，日志查询不受影响。只有 dropped 持续增长，或 sent 不增长而网关有请求，才说明日志真的在丢
 - 两边计数器的起点不同（各自进程启动以来），只比较同一时间窗口内的增量，不要比较绝对值
 
 Trace 链路（job="jaeger"）。这些计数器名没有 _total 后缀
