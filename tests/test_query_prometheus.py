@@ -75,13 +75,20 @@ def test_series_without_labels_shows_braces():
 
 def test_nan_does_not_raise():
     out = format_vector([series("backend-a", "NaN"), series("backend-b", "1")])
-    assert out.splitlines()[2] == "backend=backend-a nan"
+    assert out.splitlines()[2] == "backend=backend-a NaN"
 
 
 def test_small_value_is_not_rounded_to_zero():
     """0.00002 次/秒不能显示成 0：模型会误以为没有流量。"""
     out = format_vector([series("backend-a", "0.00002"), series("backend-b", "1")])
-    assert out.splitlines()[2] == "backend=backend-a 2e-05"
+    assert out.splitlines()[2] == "backend=backend-a 0.00002"
+
+
+def test_large_values_are_not_truncated():
+    """按有效数字取整会把 150825 变成 1.508e+05、时间戳变成 1.763e+09，所以原样输出。"""
+    out = format_vector([series("backend-a", "150825"), series("backend-b", "1763000000.123")])
+    assert out.splitlines()[2] == "backend=backend-a 150825"
+    assert out.splitlines()[3] == "backend=backend-b 1763000000.123"
 
 
 def test_truncates_beyond_max_series():

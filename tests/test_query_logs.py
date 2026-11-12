@@ -71,10 +71,10 @@ def test_streams_newest_first_and_compacted():
     assert '"reason":"rate_limit_exceeded"' in out
 
 
-def test_streams_floats_are_rounded():
+def test_streams_numbers_are_kept_exact():
+    """数值是诊断证据，压缩 JSON 时只删字段，不改数字。"""
     out = format_streams(copy.deepcopy(STREAMS), "15m")
-    assert "0.005223749962169677" not in out
-    assert '"duration_sec":0.005224' in out
+    assert '"duration_sec":0.005223749962169677' in out
 
 
 def test_streams_multiple_streams_prefix_labels():

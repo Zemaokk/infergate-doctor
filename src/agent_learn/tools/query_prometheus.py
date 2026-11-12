@@ -52,11 +52,6 @@ def _local_time(ts: float) -> datetime.datetime:
     return datetime.datetime.fromtimestamp(ts).astimezone()
 
 
-def _fmt_value(raw: str) -> str:
-    # Prometheus 把样本值编码成字符串（为了表示 NaN/Inf），先转 float 再取 4 位有效数字
-    return f"{float(raw):.4g}"
-
-
 def _label_prefixes(result: list[dict]) -> list[str]:
     """每条序列的标签前缀，如 "backend=backend-a "；所有序列都相同的标签省略。
 
@@ -86,7 +81,7 @@ def _truncation_note(total: int, shown: int) -> list[str]:
 def format_scalar(result: list) -> str:
     return (
         f"evaluated at: {_local_time(result[0]).strftime(TIME_FMT)}\n"
-        f"scalar_value = {_fmt_value(result[1])}\n"
+        f"scalar_value = {result[1]}\n"
     )
 
 
@@ -96,7 +91,7 @@ def format_vector(result: list[dict], max_series: int = 20) -> str:
         f"{len(result)} series:\n",
     ]
     for prefix, series in zip(_label_prefixes(result)[:max_series], result):
-        msg.append(f"{prefix}{_fmt_value(series['value'][1])}\n")
+        msg.append(f"{prefix}{series['value'][1]}\n")
     msg += _truncation_note(len(result), min(len(result), max_series))
     return "".join(msg)
 
@@ -123,8 +118,7 @@ def format_matrix(result: list[dict], max_series: int = 20, max_points: int = 5)
     for prefix, series in zip(_label_prefixes(result)[:max_series], result):
         points = series["values"][-max_points:]
         samples = "  ".join(
-            f"{_local_time(ts).strftime('%H:%M:%S')}={_fmt_value(v)}"
-            for ts, v in points
+            f"{_local_time(ts).strftime('%H:%M:%S')}={v}" for ts, v in points
         )
         msg.append(f"{prefix}{samples}\n")
     msg += _truncation_note(len(result), min(len(result), max_series))
@@ -214,7 +208,7 @@ Trace 链路（job="jaeger"）。这些计数器名没有 _total 后缀
 - otelcol_process_uptime：Jaeger 进程已运行的秒数。trace 只存在内存里，重启前的 trace 全部丢失；query_trace 查不到时先看它
 判断网关的 span 是否到达 Jaeger：increase(otelcol_receiver_accepted_spans{transport="http"}[5m])。结果为空表示 Jaeger 启动以来没收到过，为 0 表示这段时间没收到；两种情况都要对照同期 increase(infergate_requests_total[5m])，网关有请求而 Jaeger 没收到才说明链路断了。Jaeger 重启后的几分钟内，窗口里还混有重启前的样本
 
-返回格式：查询时刻（本地时间）加每行一条序列。所有序列都相同的标签会被省略，数值四舍五入，超过上限的序列会被截断并注明剩余数量。"""
+返回格式：查询时刻（本地时间）加每行一条序列。所有序列都相同的标签会被省略，数值是 Prometheus 返回的原值（不做四舍五入），超过上限的序列会被截断并注明剩余数量。"""
 
 QUERY_PROMETHEUS = Tool(
     name="query_prometheus",

@@ -5,7 +5,7 @@ import httpx2
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent_learn.tools.base import Tool
-from agent_learn.tools.query_prometheus import _fmt_value, _label_prefixes
+from agent_learn.tools.query_prometheus import _label_prefixes
 from agent_learn.tools.tool_use_context import ToolUseContext
 
 MAX_LINES = 50  # 返回多少行由 harness 决定，不交给模型
@@ -50,9 +50,7 @@ def _local(ts_seconds: float) -> datetime.datetime:
 
 
 def _strip_keys(obj):
-    """递归去掉 null 字段和与 trace_id 重复的 id，浮点数保留 4 位有效数字，让 JSON 日志更短。"""
-    if isinstance(obj, float):
-        return float(f"{obj:.4g}")
+    """递归去掉 null 字段和与 trace_id 重复的 id，让 JSON 日志更短。数值保持原样：它们是诊断证据。"""
     if isinstance(obj, dict):
         return {
             k: _strip_keys(v)
@@ -92,7 +90,7 @@ def format_streams(result: list[dict], since: str, limit: int = MAX_LINES) -> st
 
     lines = [
         f"{len(rows)} log lines from the last {since}, newest first; times are local ({tz}).",
-        "JSON lines are compacted: null fields and request/span ids removed, floats rounded.",
+        "JSON lines are compacted: null fields and request/span ids removed.",
     ]
     if single_stream:
         lines.append(f"stream: {rows[0][1]}")
@@ -113,12 +111,14 @@ def format_log_metrics(result: list[dict], since: str, max_points: int = MAX_POI
     """统计类查询（count_over_time、rate 等）的结果：每条序列给最后几个点。"""
     longest = max(len(s["values"]) for s in result)
     lines = [
-        f"{len(result)} series from the last {since}, showing at most the last "
-        f"{max_points} of up to {longest} points each (local time=value):"
+        (
+            f"{len(result)} series from the last {since}, showing at most the last "
+            f"{max_points} of up to {longest} points each (local time=value):"
+        )
     ]
     for prefix, series in zip(_label_prefixes(result), result):
         points = "  ".join(
-            f"{_local(float(ts)).strftime('%H:%M:%S')}={_fmt_value(v)}"
+            f"{_local(float(ts)).strftime('%H:%M:%S')}={v}"
             for ts, v in series["values"][-max_points:]
         )
         lines.append(f"{prefix}{points}")
@@ -198,7 +198,7 @@ DESCRIPTION = """用 LogQL 查询 InferGate 应用容器的日志（来自 Loki�
   sum by (outcome) (count_over_time({service="gateway"} |= "request_finished" | json [5m]))
 - 拿到 trace_id 后可以用 query_trace 查看那次请求的详细耗时
 
-返回格式：日志行从新到旧，带本地时间；JSON 行会压缩（去掉 null 字段和 request_id、span_id，浮点数保留 4 位有效数字）。统计类查询每条序列给最后几个点。
+返回格式：日志行从新到旧，带本地时间；JSON 行会压缩（去掉 null 字段和 request_id、span_id），数值保持原样。统计类查询每条序列给最后几个点。
 结果为空不说明系统正常，也可能是日志采集链路中断；要用 query_prometheus 交叉确认这段时间是否有流量。"""
 
 QUERY_LOGS = Tool(
