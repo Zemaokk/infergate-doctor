@@ -157,6 +157,12 @@ def _not_found(trace_id: str) -> str:
         "(InferGate exports in batches about every second) - retry shortly; "
         "(3) Jaeger was restarted - it keeps traces in memory only, so older traces are gone; "
         "(4) the gateway's trace export is not configured. "
+        "To tell (3) and (4) apart, use query_prometheus: otelcol_process_uptime{job=\"jaeger\"} "
+        "(seconds since Jaeger started) and "
+        "increase(otelcol_receiver_accepted_spans{job=\"jaeger\",transport=\"http\"}[5m]) "
+        "(spans received from the gateway). "
+        "If Jaeger's uptime is shorter than the time elapsed since the request "
+        "(from its log timestamp), the request predates the restart and (3) is confirmed. "
         "Not finding a trace says nothing about whether the request itself succeeded."
     )
 

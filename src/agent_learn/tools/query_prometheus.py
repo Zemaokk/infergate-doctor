@@ -180,11 +180,11 @@ def query_prometheus(params: PrometheusQueryInput, context: ToolUseContext) -> s
         raise PrometheusError(f"unsupported resultType: {content.data.resultType}")
 
 
-DESCRIPTION = """查询 InferGate 网关的 Prometheus 指标（PromQL instant query，取当前时刻的值）。
-需要判断网关健康、流量、错误率、延迟或后端状态时使用。只读，不会改变任何系统状态。
+DESCRIPTION = """查询 InferGate 网关及其观测组件的 Prometheus 指标（PromQL instant query，取当前时刻的值）。
+需要判断网关健康、流量、错误率、延迟、后端状态，或观测链路本身是否正常时使用。只读，不会改变任何系统状态。
 
 可用指标（类型）{标签}：含义
-- up (gauge) {job, instance}：Prometheus 上次抓取 InferGate 是否成功，1=成功。为 0 时其他指标都是旧数据，先排查它
+- up (gauge) {job, instance}：Prometheus 上次抓取该 job 是否成功，1=成功。为 0 时该 job 的其他指标都是旧数据，先排查它。job="infergate" 只是网关本身（后端不被抓取）；其余 job：jaeger、loki、alloy、prometheus、grafana、container-exporter
 - infergate_requests_total (counter) {route, status, outcome, reason}：已结束的业务请求数
 - infergate_request_duration_seconds (histogram) {route, outcome}：请求总耗时
 - infergate_request_first_byte_seconds (histogram) {route, outcome}：从收到请求到后端流式首个数据块的时间，仅流式请求有样本
@@ -206,6 +206,13 @@ DESCRIPTION = """查询 InferGate 网关的 Prometheus 指标（PromQL instant q
 - histogram 查询要用 x_bucket 序列，分位数用 histogram_quantile，sum by 中必须保留 le。桶从 0.01s 开始，结果落在第一个桶内时只说明"不超过 10ms"
 - 序列只在首次被观测后才出现；结果为空表示没有匹配的序列（可能是标签写错或尚无流量），不代表系统正常
 - 新序列出现之前的增长不计入 increase/rate：例如此前从未有过的 429 在一次抓取间隔（5s）内突发 6 次，序列第一次被抓到时已是 6，increase 和 rate 都是 0。突发或首次出现的事件请用 query_logs 统计，指标与日志对不上时优先怀疑这一点
+
+Trace 链路（job="jaeger"）。这些计数器名没有 _total 后缀
+- otelcol_receiver_accepted_spans (counter) {transport}：Jaeger 收下的 span 数。只有 transport="http" 是网关发来的；transport="grpc" 是 Jaeger 追踪它自己（包括 query_trace 的每一次查询），不能用来判断网关链路
+- otelcol_receiver_refused_spans、otelcol_receiver_failed_spans (counter) {transport}：被拒收、内部处理失败的 span，增长说明 Jaeger 本身有问题
+- otelcol_exporter_sent_spans (counter)：写入存储的 span 数，稳定时与 accepted 相等；长时间明显少于 accepted 说明写存储失败
+- otelcol_process_uptime：Jaeger 进程已运行的秒数。trace 只存在内存里，重启前的 trace 全部丢失；query_trace 查不到时先看它
+判断网关的 span 是否到达 Jaeger：increase(otelcol_receiver_accepted_spans{transport="http"}[5m])。结果为空表示 Jaeger 启动以来没收到过，为 0 表示这段时间没收到；两种情况都要对照同期 increase(infergate_requests_total[5m])，网关有请求而 Jaeger 没收到才说明链路断了。Jaeger 重启后的几分钟内，窗口里还混有重启前的样本
 
 返回格式：查询时刻（本地时间）加每行一条序列。所有序列都相同的标签会被省略，数值四舍五入，超过上限的序列会被截断并注明剩余数量。"""
 
