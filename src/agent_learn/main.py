@@ -188,7 +188,7 @@ def main():
     )
 
     tracer = Tracer()
-    max_steps = 5
+    max_steps = 10
     try:
         res = run_agent(
             question="InferGate 最近 1 小时有没有失败的请求？找一个失败的请求，告诉我它的耗时花在了哪里。",

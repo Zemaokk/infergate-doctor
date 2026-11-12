@@ -27,7 +27,9 @@ class LogQueryInput(BaseModel):
 
     query: str = Field(
         description="一条 LogQL 查询：日志类（返回日志行）或统计类（返回数字序列）",
-        examples=['{service="gateway"} |= "request_finished" | json | outcome!="completed"'],
+        examples=[
+            '{service="gateway"} |= "request_finished" | json | outcome!="completed"'
+        ],
     )
     since: str = Field(
         default="15m",
@@ -68,8 +70,14 @@ def _compact_line(line: str) -> str:
     except ValueError:
         text = line.rstrip()
     else:
-        text = json.dumps(_strip_keys(parsed), ensure_ascii=False, separators=(",", ":"))
-    return text if len(text) <= MAX_LINE_CHARS else text[:MAX_LINE_CHARS] + "...(truncated)"
+        text = json.dumps(
+            _strip_keys(parsed), ensure_ascii=False, separators=(",", ":")
+        )
+    return (
+        text
+        if len(text) <= MAX_LINE_CHARS
+        else text[:MAX_LINE_CHARS] + "...(truncated)"
+    )
 
 
 def _stream_label_text(stream: dict) -> str:
@@ -107,7 +115,9 @@ def format_streams(result: list[dict], since: str, limit: int = MAX_LINES) -> st
     return "\n".join(lines) + "\n"
 
 
-def format_log_metrics(result: list[dict], since: str, max_points: int = MAX_POINTS) -> str:
+def format_log_metrics(
+    result: list[dict], since: str, max_points: int = MAX_POINTS
+) -> str:
     """统计类查询（count_over_time、rate 等）的结果：每条序列给最后几个点。"""
     longest = max(len(s["values"]) for s in result)
     lines = [
