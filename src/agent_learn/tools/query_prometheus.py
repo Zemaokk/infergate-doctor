@@ -175,7 +175,7 @@ def query_prometheus(params: PrometheusQueryInput, context: ToolUseContext) -> s
 
 
 DESCRIPTION = """查询 InferGate 网关及其观测组件的 Prometheus 指标（PromQL instant query，取当前时刻的值）。
-需要判断网关健康、流量、错误率、延迟、后端状态，或观测链路本身是否正常时使用。只读，不会改变任何系统状态。
+需要判断网关健康、流量、错误率、延迟、后端状态、容器是否在运行，或观测链路本身是否正常时使用。只读，不会改变任何系统状态。
 
 可用指标（类型）{标签}：含义
 - up (gauge) {job, instance}：Prometheus 上次抓取该 job 是否成功，1=成功。为 0 时该 job 的其他指标都是旧数据，先排查它。job="infergate" 只是网关本身（后端不被抓取）；其余 job：jaeger、loki、alloy、prometheus、grafana、container-exporter
@@ -200,6 +200,16 @@ DESCRIPTION = """查询 InferGate 网关及其观测组件的 Prometheus 指标�
 - histogram 查询要用 x_bucket 序列，分位数用 histogram_quantile，sum by 中必须保留 le。桶从 0.01s 开始，结果落在第一个桶内时只说明"不超过 10ms"
 - 序列只在首次被观测后才出现；结果为空表示没有匹配的序列（可能是标签写错或尚无流量），不代表系统正常
 - 新序列出现之前的增长不计入 increase/rate：例如此前从未有过的 429 在一次抓取间隔（5s）内突发 6 次，序列第一次被抓到时已是 6，increase 和 rate 都是 0。突发或首次出现的事件请用 query_logs 统计，指标与日志对不上时优先怀疑这一点
+
+容器状态（job="container-exporter"，每次抓取时实时读取 Docker）{project, service}
+project：infergate-app（gateway、backend-a、backend-b）、infergate-observability（各观测组件）
+- container_running (gauge)：1=进程在运行。判断"现在是否挂了"以它为准；infergate_backend_healthy 依赖网关的周期探测，会滞后几到十几秒，短暂不一致是正常的。若 running=1 但 healthy=0 持续数十秒以上，说明进程活着但不响应（卡住）
+- container_health (gauge) {status=healthy|unhealthy|starting|none}：当前状态的那条序列为 1。只在 running=1 时有意义；已停止或未配置 healthcheck 的容器为 none
+- container_last_exit_code (gauge)：上次退出的退出码，只在 running=0 时有意义。143=收到 SIGTERM（正常停止，如 docker stop），137=被 SIGKILL（OOM 或强制终止），0=正常退出。容器再次启动后 Docker 会把它重置为 0，要回看已恢复容器的退出原因用 max_over_time(container_last_exit_code[1h])
+- container_oom_killed (gauge)：上次退出是否因内存不足被杀，同样会在再次启动时重置，回看同上用 max_over_time
+- container_restarts_total (counter)：只统计 Docker 重启策略自动发起的重启，手动 docker restart、stop 后 start 都不计入；判断某段时间内启动过几次用 changes(container_started_at_seconds[1h])
+- container_started_at_seconds (gauge)：最近一次启动的 Unix 时间戳；要知道启动了多久用 time() - container_started_at_seconds（单位秒），不要自己换算时间戳
+容器被删除（如 docker compose down）后它的序列会消失，查询结果为空而不是 0
 
 Trace 链路（job="jaeger"）。这些计数器名没有 _total 后缀
 - otelcol_receiver_accepted_spans (counter) {transport}：Jaeger 收下的 span 数。只有 transport="http" 是网关发来的；transport="grpc" 是 Jaeger 追踪它自己（包括 query_trace 的每一次查询），不能用来判断网关链路
