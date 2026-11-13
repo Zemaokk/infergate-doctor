@@ -76,6 +76,7 @@ def test_missing_submission_fails_everything():
 def test_summary_pass_k_needs_every_run_correct():
     ok = {
         "scenario": "s",
+        "status": "completed",
         "grade": grade(sub(), EXP),
         "steps": 3,
         "prompt_tokens": 100,
@@ -83,5 +84,20 @@ def test_summary_pass_k_needs_every_run_correct():
     }
     bad = ok | {"grade": grade(sub(verdict="healthy"), EXP)}
     row = summarize([ok, ok, bad]).splitlines()[1].split()
-    # scenario runs verdict status fault_type top1 top3 all pass^k
-    assert row[:9] == ["s", "3", "2/3", "3/3", "3/3", "3/3", "3/3", "2/3", "no"]
+    # scenario runs verdict status fault_type top1 top3 all pass^k void
+    assert row[:10] == ["s", "3", "2/3", "3/3", "3/3", "3/3", "3/3", "2/3", "no", "0"]
+
+
+def test_void_runs_are_excluded_from_scores():
+    ok = {
+        "scenario": "s",
+        "status": "completed",
+        "grade": grade(sub(), EXP),
+        "steps": 3,
+        "prompt_tokens": 100,
+        "completion_tokens": 10,
+    }
+    void = {"scenario": "s", "status": "void"}
+    row = summarize([ok, void]).splitlines()[1].split()
+    assert row[1] == "1" and row[7] == "1/1" and row[9] == "1"
+    assert "all 1 runs void" in summarize([void])

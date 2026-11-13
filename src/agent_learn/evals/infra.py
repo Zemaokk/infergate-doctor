@@ -7,6 +7,7 @@ import subprocess
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx2
@@ -77,6 +78,35 @@ class Infra:
                 last = f"{type(e).__name__}: {e}"
             time.sleep(2)
         raise TimeoutError(f"environment not ready after {timeout}s: {last}")
+
+    def value(self, query: str) -> float | None:
+        """执行一条 PromQL instant query，返回所有序列值之和；没有匹配的序列时返回 None。
+
+        None 和 0 要分开：全新环境里从未出现过的计数器根本不存在，查询结果为空。
+        """
+        r = self.http.get(
+            f"{self.prometheus_url}/api/v1/query", params={"query": query}
+        )
+        r.raise_for_status()
+        result = r.json()["data"]["result"]
+        if not result:
+            return None
+        return sum(float(s["value"][1]) for s in result)
+
+    def wait_until(
+        self, check: Callable[["Infra"], bool], timeout: float, interval: float = 2.0
+    ) -> tuple[bool, float]:
+        """反复执行 check，直到返回 True 或超时。返回 (是否通过, 等了多少秒)。"""
+        started = time.monotonic()
+        while True:
+            try:
+                if check(self):
+                    return True, round(time.monotonic() - started, 1)
+            except (httpx2.HTTPError, KeyError, ValueError):
+                pass  # Prometheus 暂时查不到也当作"还没满足"，继续等
+            if time.monotonic() - started >= timeout:
+                return False, round(time.monotonic() - started, 1)
+            time.sleep(interval)
 
 
 class Traffic:

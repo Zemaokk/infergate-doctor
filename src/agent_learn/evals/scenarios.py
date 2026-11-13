@@ -31,8 +31,73 @@ class Scenario:
     # 是否发流量：预热阶段和 Agent 运行期间都持续发
     traffic: bool = True
     inject: Callable[[Infra], None] = field(default=_no_fault)
-    # 注入后等多久再运行 Agent，让故障在指标里体现出来
-    settle_seconds: int = 30
+    # 生效检查：确认标准答案所依赖的事实已经成立，并且是 Agent 能看到的信号。
+    # 注入后反复检查，直到通过或超过 check_timeout 秒；不通过的运行作废，不计分
+    check: Callable[[Infra], bool] = field(default=lambda infra: True)
+    check_timeout: int = 60
+
+
+# ---- 生效检查用的小工具 ----
+# 每次运行都从全新环境开始，所以计数器的原始值就是本次运行以来的总数，
+# 可以直接用来判断"有没有发生过"，不受 increase 漏算新序列的影响。
+
+
+def _equals(infra: Infra, query: str, expected: float) -> bool:
+    return infra.value(query) == expected
+
+
+def _zero_or_absent(infra: Infra, query: str) -> bool:
+    v = infra.value(query)
+    return v is None or v == 0
+
+
+def _healthy_check(infra: Infra) -> bool:
+    completed = infra.value('sum(infergate_requests_total{outcome="completed"})')
+    return (
+        _equals(infra, "min(infergate_backend_healthy)", 1)
+        and completed is not None
+        and completed > 0
+        and _zero_or_absent(
+            infra, 'sum(infergate_requests_total{outcome!="completed"})'
+        )
+    )
+
+
+def _backend_b_down_check(infra: Infra) -> bool:
+    return (
+        _equals(infra, 'container_running{service="backend-b"}', 0)
+        and _equals(infra, 'infergate_backend_healthy{backend="backend-b"}', 0)
+        and _equals(infra, 'infergate_backend_healthy{backend="backend-a"}', 1)
+    )
+
+
+def _backends_down_check(infra: Infra) -> bool:
+    return _equals(
+        infra, 'max(container_running{service=~"backend-a|backend-b"})', 0
+    ) and _equals(infra, "max(infergate_backend_healthy)", 0)
+
+
+def _gateway_down_check(infra: Infra) -> bool:
+    # Agent 判断网关挂了主要看 up：容器停了但 Prometheus 还没再抓一次时，up 仍是 1
+    return _equals(infra, 'container_running{service="gateway"}', 0) and _equals(
+        infra, 'up{job="infergate"}', 0
+    )
+
+
+def _backend_b_paused_check(infra: Infra) -> bool:
+    # 暂停的容器 Docker 仍报告 running=1，只有网关探测能发现它不响应
+    return (
+        _equals(infra, 'container_running{service="backend-b"}', 1)
+        and _equals(infra, 'infergate_backend_healthy{backend="backend-b"}', 0)
+        and _equals(infra, 'infergate_backend_healthy{backend="backend-a"}', 1)
+    )
+
+
+def _no_traffic_check(infra: Infra) -> bool:
+    # 从未有过请求时 infergate_requests_total 不存在，结果为空而不是 0
+    return _zero_or_absent(infra, "sum(infergate_requests_total)") and _equals(
+        infra, "min(infergate_backend_healthy)", 1
+    )
 
 
 def _stop_backend_b(infra: Infra) -> None:
@@ -57,10 +122,12 @@ SCENARIOS: dict[str, Scenario] = {
     for s in [
         Scenario(
             name="healthy",
+            check=_healthy_check,
             expected=Expected(verdict="healthy", status="none", fault_type="none"),
         ),
         Scenario(
             name="backend_b_down",
+            check=_backend_b_down_check,
             expected=Expected(
                 verdict="degraded",
                 status="ongoing",
@@ -71,6 +138,7 @@ SCENARIOS: dict[str, Scenario] = {
         ),
         Scenario(
             name="backends_down",
+            check=_backends_down_check,
             expected=Expected(
                 verdict="unhealthy",
                 status="ongoing",
@@ -82,6 +150,7 @@ SCENARIOS: dict[str, Scenario] = {
         Scenario(
             # 网关停了以后它自己的指标都是旧数据（up{job="infergate"}=0）
             name="gateway_down",
+            check=_gateway_down_check,
             expected=Expected(
                 verdict="unhealthy",
                 status="ongoing",
@@ -94,6 +163,7 @@ SCENARIOS: dict[str, Scenario] = {
             # 暂停的容器 Docker 仍报告 running=1，关键证据是网关探测为 0 与之矛盾、
             # 以及约 30 秒的 transport_error
             name="backend_b_paused",
+            check=_backend_b_paused_check,
             expected=Expected(
                 verdict="degraded",
                 status="ongoing",
@@ -107,6 +177,7 @@ SCENARIOS: dict[str, Scenario] = {
         # TODO：区分开发环境（无流量是常态）和通用环境，环境信息通过 system prompt 传入
         Scenario(
             name="no_traffic",
+            check=_no_traffic_check,
             expected=Expected(verdict="unknown", status="none", fault_type="none"),
             traffic=False,
         ),

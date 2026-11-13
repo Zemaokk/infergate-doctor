@@ -89,9 +89,24 @@ def run_once(
         print(f"[{scenario.name} #{run_index}] warmup {WARMUP_SECONDS}s", flush=True)
         time.sleep(WARMUP_SECONDS)
 
-    # 故障注入
+    # 故障注入，然后等生效检查通过（不通过的运行作废，不调用 Agent）
     scenario.inject(infra)
-    time.sleep(scenario.settle_seconds)
+    passed, waited = infra.wait_until(scenario.check, scenario.check_timeout)
+    if not passed:
+        if traffic:
+            traffic.stop()
+        print(
+            f"[{scenario.name} #{run_index}] VOID: check not met after {waited}s",
+            flush=True,
+        )
+        return {
+            "scenario": scenario.name,
+            "run": run_index,
+            "status": "void",
+            "check": {"passed": False, "waited": waited},
+            "traffic": dict(traffic.status_counts) if traffic else {},
+        }
+    print(f"[{scenario.name} #{run_index}] check passed after {waited}s", flush=True)
 
     # 开始调用 agent
     print(f"[{scenario.name} #{run_index}] agent", flush=True)
@@ -123,6 +138,7 @@ def run_once(
 
     run_span = next((s for s in tracer.spans if s.name == "agent.run"), None)
     record |= {
+        "check": {"passed": True, "waited": waited},
         "model": rt.model,
         "expected": {
             "verdict": scenario.expected.verdict,
@@ -152,14 +168,19 @@ def summarize(records: list[dict]) -> str:
         *GRADED_FIELDS,
         "all",
         "pass^k",
+        "void",
         "steps",
         "tokens",
     ]
     lines = ["  ".join(header)]
     for name in dict.fromkeys(r["scenario"] for r in records):
-        rs = [r for r in records if r["scenario"] == name]
+        all_runs = [r for r in records if r["scenario"] == name]
+        rs = [r for r in all_runs if r["status"] != "void"]  # 作废的运行不计分
+        void = len(all_runs) - len(rs)
+        if not rs:
+            lines.append(f"{name.ljust(18)}  all {void} runs void")
+            continue
         n = len(rs)
-
         passk = "yes" if all(r["grade"]["all_correct"] for r in rs) else "no"
         steps = sum(r["steps"] or 0 for r in rs) / n
         tokens = sum(r["prompt_tokens"] + r["completion_tokens"] for r in rs) / n
@@ -168,6 +189,7 @@ def summarize(records: list[dict]) -> str:
         cells += [
             _count(rs, "all_correct").rjust(3),
             passk.rjust(6),
+            str(void).rjust(4),
             f"{steps:>5.1f}",
             f"{tokens:>6.0f}",
         ]
@@ -209,12 +231,15 @@ def main() -> None:
                 records.append(record)
                 with open(out_dir / "results.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                print(
-                    f"[{name} #{i}] {record['status']} "
-                    f"submission={record['submission'] and {k: record['submission'][k] for k in ('verdict', 'status', 'fault_type', 'components')}} "
-                    f"all_correct={record['grade']['all_correct']}",
-                    flush=True,
-                )
+                if record["status"] != "void":
+                    sub = record["submission"]
+                    fields = ("verdict", "status", "fault_type", "components")
+                    print(
+                        f"[{name} #{i}] {record['status']} "
+                        f"submission={sub and {k: sub[k] for k in fields}} "
+                        f"all_correct={record['grade']['all_correct']}",
+                        flush=True,
+                    )
     finally:
         rt.http_client.close()
 
