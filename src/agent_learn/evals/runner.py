@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import random
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -183,11 +184,15 @@ def run_instance(
     records: list[dict] = []
     try:
         # 故障注入，然后等生效检查通过（不通过的实例作废，所有配置都不运行）
-        scenario.inject(infra)
-        passed, waited = infra.wait_until(scenario.check, scenario.check_timeout)
-        check = {"passed": passed, "waited": waited}
+        try:
+            scenario.inject(infra)
+            passed, waited = infra.wait_until(scenario.check, scenario.check_timeout)
+            check = {"passed": passed, "waited": waited}
+        except (RuntimeError, subprocess.CalledProcessError) as e:
+            # 注入本身失败（如网关迟迟没发现故障）：作废这个实例，不中断整轮评估
+            passed, check = False, {"passed": False, "waited": 0, "error": str(e)}
         if not passed:
-            print(f"{tag} VOID: check not met after {waited}s", flush=True)
+            print(f"{tag} VOID: {check}", flush=True)
             records = [
                 {
                     "scenario": scenario.name,
@@ -199,8 +204,21 @@ def run_instance(
                 }
                 for c in configs
             ]
+        elif not configs:
+            # --check-only：只验证注入是否生效，不运行 Agent（可用于测试集，不会看到 Agent 的表现）
+            print(f"{tag} check passed after {check['waited']}s", flush=True)
+            records = [
+                {
+                    "scenario": scenario.name,
+                    "split": scenario.split,
+                    "run": run_index,
+                    "config": None,
+                    "status": "checked",
+                    "check": check,
+                }
+            ]
         else:
-            print(f"{tag} check passed after {waited}s", flush=True)
+            print(f"{tag} check passed after {check['waited']}s", flush=True)
             # 随机顺序：后运行的配置面对的故障已经持续得更久，固定顺序会带来系统性偏差
             ordered = rng.sample(configs, k=len(configs))
             for order, config in enumerate(ordered):
@@ -286,6 +304,11 @@ def main() -> None:
         "--configs", nargs="+", default=["baseline"], choices=list(CONFIGS)
     )
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="inject faults and run effectiveness checks without running the agent",
+    )
     parser.add_argument("--seed", type=int, default=0, help="seed for the config order")
     args = parser.parse_args()
 
@@ -298,7 +321,7 @@ def main() -> None:
     if not scenarios:
         print(f"error: no scenarios in split {args.split!r}")
         sys.exit(1)
-    configs = [CONFIGS[c] for c in args.configs]
+    configs = [] if args.check_only else [CONFIGS[c] for c in args.configs]
     for c in configs:
         c.registry()  # 工具名写错时在开始前就报错，而不是跑到一半
 
@@ -326,6 +349,12 @@ def main() -> None:
     finally:
         rt.http_client.close()
 
-    summary = summarize(records) if records else "no runs"
+    if args.check_only:
+        summary = "\n".join(
+            f"{r['scenario']:<20} #{r['run']}  {r['status']:<8} {r['check']}"
+            for r in records
+        )
+    else:
+        summary = summarize(records) if records else "no runs"
     (out_dir / "summary.txt").write_text(summary + "\n", encoding="utf-8")
     print(f"\n{summary}\n\nresults: {out_dir}")

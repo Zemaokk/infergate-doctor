@@ -60,3 +60,30 @@ def test_every_scenario_has_a_check():
         assert s.check is not None
         # 默认的 lambda 永远返回 True，相当于没有检查
         assert s.check.__name__ != "<lambda>", s.name
+
+
+RECOVERED = {
+    'min_over_time(infergate_backend_healthy{backend="backend-b"}[5m])': 0,
+    'changes(container_started_at_seconds{service="backend-b"}[5m])': 1,
+    "min(infergate_backend_healthy)": 1,
+    'container_running{service="backend-b"}': 1,
+}
+
+
+def test_recovered_needs_trace_of_fault_and_current_health():
+    assert sc._recovered_check(FakeInfra(RECOVERED))
+    # 还没恢复：当前探测仍是 0
+    assert not sc._recovered_check(
+        FakeInfra(RECOVERED | {"min(infergate_backend_healthy)": 0})
+    )
+    # 窗口里看不到故障（比如发生在 5 分钟之前）：不是 recovered 场景
+    no_trace = RECOVERED | {
+        'min_over_time(infergate_backend_healthy{backend="backend-b"}[5m])': 1
+    }
+    assert not sc._recovered_check(FakeInfra(no_trace))
+
+
+def test_recovered_voids_when_users_were_affected():
+    # 故障期间有失败请求时，按部署约定答案应是 degraded，与标准答案不符，作废
+    failed = RECOVERED | {'sum(infergate_requests_total{outcome!="completed"})': 1}
+    assert not sc._recovered_check(FakeInfra(failed))

@@ -103,6 +103,31 @@ def _no_traffic_check(infra: Infra) -> bool:
     )
 
 
+def _recovered_check(infra: Infra) -> bool:
+    happened = (
+        _equals(
+            infra,
+            'min_over_time(infergate_backend_healthy{backend="backend-b"}[5m])',
+            0,
+        )
+        and (
+            infra.value(
+                'changes(container_started_at_seconds{service="backend-b"}[5m])'
+            )
+            or 0
+        )
+        >= 1
+    )
+    recovered = _equals(infra, "min(infergate_backend_healthy)", 1) and _equals(
+        infra, 'container_running{service="backend-b"}', 1
+    )
+    # 按部署约定，故障期间如果有失败请求，标准答案应是 degraded 而不是 healthy
+    no_user_impact = _zero_or_absent(
+        infra, 'sum(infergate_requests_total{outcome!="completed"})'
+    )
+    return happened and recovered and no_user_impact
+
+
 def _stop_backend_b(infra: Infra) -> None:
     infra.docker("stop", "infergate-app-backend-b-1")
 
@@ -113,6 +138,19 @@ def _stop_both_backends(infra: Infra) -> None:
 
 def _stop_gateway(infra: Infra) -> None:
     infra.docker("stop", "infergate-app-gateway-1")
+
+
+def _restart_backend_b(infra: Infra) -> None:
+    # 停掉 backend-b，等网关探测发现它不健康，再启动它。
+    # 故障要发生在 Agent 的 5 分钟窗口以内，所以停的时间不宜长
+    infra.docker("stop", "infergate-app-backend-b-1")
+    seen, _ = infra.wait_until(
+        lambda i: _equals(i, 'infergate_backend_healthy{backend="backend-b"}', 0),
+        timeout=60,
+    )
+    if not seen:
+        raise RuntimeError("gateway never marked backend-b unhealthy after stop")
+    infra.docker("start", "infergate-app-backend-b-1")
 
 
 def _pause_backend_b(infra: Infra) -> None:
@@ -174,6 +212,19 @@ SCENARIOS: dict[str, Scenario] = {
                 components=frozenset({"backend-b"}),
             ),
             inject=_pause_backend_b,
+        ),
+        Scenario(
+            # 已经恢复的故障：用户侧正常（healthy），事件本身是 recovered。
+            # 考察能否区分「现在」和「刚才」：窗口里留着故障的痕迹，但当前一切正常
+            name="recovered_incident",
+            check=_recovered_check,
+            expected=Expected(
+                verdict="healthy",
+                status="recovered",
+                fault_type="backend_down",
+                components=frozenset({"backend-b"}),
+            ),
+            inject=_restart_backend_b,
         ),
         # 标准答案取 unknown：没有请求就没有业务证据。与 healthy 的"无需任何人处理"
         # 存在歧义，暂不改 verdict 的说明，留作检验 system prompt / skill 的对照。
