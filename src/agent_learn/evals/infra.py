@@ -80,7 +80,11 @@ class Infra:
 
 
 class Traffic:
-    """后台线程，每隔 interval 秒向网关发一个请求；记录状态码分布，供结果里对照。"""
+    """后台线程，每隔 interval 秒向网关发一个请求，流式和非流式交替；
+    按「类型:状态码」记录分布（如 stream:200），供结果里对照。
+
+    流式请求要读完整个响应体，网关才会记录完整的耗时和 outcome；
+    交替发送也让 infergate_request_first_byte_seconds 有样本。"""
 
     def __init__(self, gateway_url: str, interval: float = 2.0):
         self.url = f"{gateway_url}/v1/chat/completions"
@@ -92,19 +96,24 @@ class Traffic:
     def _loop(self) -> None:
         # 独立的 client：主线程的 client 在 Agent 里用，不跨线程共享
         with httpx2.Client(timeout=35.0) as client:
+            stream = False
             while not self._stop.is_set():
+                kind = "stream" if stream else "json"
+                body = {
+                    "model": "mock-model",
+                    "messages": [{"role": "user", "content": "hello"}],
+                    "stream": stream,
+                }
                 try:
-                    r = client.post(
-                        self.url,
-                        headers={"X-InferGate-Key": "demo"},
-                        json={
-                            "model": "mock-model",
-                            "messages": [{"role": "user", "content": "hello"}],
-                        },
-                    )
-                    self.status_counts[str(r.status_code)] += 1
+                    with client.stream(
+                        "POST", self.url, headers={"X-InferGate-Key": "demo"}, json=body
+                    ) as r:
+                        for _ in r.iter_bytes():
+                            pass
+                    self.status_counts[f"{kind}:{r.status_code}"] += 1
                 except httpx2.TransportError as e:
-                    self.status_counts[type(e).__name__] += 1
+                    self.status_counts[f"{kind}:{type(e).__name__}"] += 1
+                stream = not stream
                 self._stop.wait(self.interval)
 
     def start(self) -> None:
