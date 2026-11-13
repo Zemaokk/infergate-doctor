@@ -303,6 +303,7 @@ def test_submit_verdict_ends_loop():
     assert result.messages[-1]["role"] == "tool"
     assert result.messages[-1]["tool_call_id"] == "call_submit_1"
     assert t.spans[0].attributes["result_status"] == "completed"
+    assert t.spans[0].attributes["submission"]["fault_type"] == "backend_down"
 
 
 # 校验失败：错误回送给模型，循环继续，修正后的提交才算数
@@ -339,3 +340,21 @@ def test_no_submission_before_max_steps():
 
     assert result.status == "max_steps"
     assert result.submission is None
+
+
+# system prompt 放在最前面；不传时只有 user 消息（旧行为不变）
+def test_system_prompt_goes_first():
+    fake = FakeCompletions(responses=[text_response("ok")])
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    run_agent(
+        question="q",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=Tracer(),
+        context=ToolUseContext(),
+        system_prompt="sys",
+    )
+    sent = fake.calls[0]["messages"]
+    assert sent[0] == {"role": "system", "content": "sys"}
+    assert sent[1] == {"role": "user", "content": "q"}

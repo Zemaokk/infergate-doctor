@@ -11,6 +11,7 @@ from openai import APIError, OpenAI
 from pydantic import BaseModel
 
 import agent_learn.tools
+from agent_learn.prompts import SYSTEM_PROMPT
 from agent_learn.tools.run_tool_call import run_tool_call
 from agent_learn.tools.tool_use_context import ToolUseContext
 from agent_learn.tracing import Tracer, trace_filename
@@ -35,8 +36,11 @@ def run_agent(
     tracer: Tracer,
     context: ToolUseContext,
     max_steps: int = 5,
+    system_prompt: str | None = None,
 ) -> AgentResult:
     messages = [{"role": "user", "content": question}]
+    if system_prompt is not None:
+        messages.insert(0, {"role": "system", "content": system_prompt})
     count = 0
 
     with tracer.span(
@@ -155,7 +159,12 @@ def run_agent(
                 # 校验失败时 submission 仍为 None，错误已作为 tool 消息回送，模型可以修正后重新提交
                 if submission is not None:
                     span_agent_run.attributes.update(
-                        {"result_status": "completed", "actual_step_count": count}
+                        {
+                            "result_status": "completed",
+                            "actual_step_count": count,
+                            # 写进 trace，评分时可以只看 trace 文件
+                            "submission": submission.model_dump(),
+                        }
                     )
                     return AgentResult(
                         content=response.choices[0].message.content,
@@ -219,6 +228,7 @@ def main():
             tracer=tracer,
             context=context,
             max_steps=max_steps,
+            system_prompt=SYSTEM_PROMPT,
         )
     # 异常，捕获 api 错误
     except APIError as e:
@@ -234,6 +244,8 @@ def main():
     # 成功路径
     if res.status == "completed":
         print(res.content)
+        if res.submission is not None:
+            print(f"\nsubmission: {res.submission.model_dump_json()}")
         sys.exit(0)
 
     # 异常，api 非正常结束
