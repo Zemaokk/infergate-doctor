@@ -38,6 +38,19 @@ def _stop_backend_b(infra: Infra) -> None:
     infra.docker("stop", "infergate-app-backend-b-1")
 
 
+def _stop_both_backends(infra: Infra) -> None:
+    infra.docker("stop", "infergate-app-backend-a-1", "infergate-app-backend-b-1")
+
+
+def _stop_gateway(infra: Infra) -> None:
+    infra.docker("stop", "infergate-app-gateway-1")
+
+
+def _pause_backend_b(infra: Infra) -> None:
+    # 冻结进程：内核仍会完成 TCP 握手，但请求得不到回应，模拟"接受连接但不响应"
+    infra.docker("pause", "infergate-app-backend-b-1")
+
+
 SCENARIOS: dict[str, Scenario] = {
     s.name: s
     for s in [
@@ -53,6 +66,36 @@ SCENARIOS: dict[str, Scenario] = {
                 components=frozenset({"backend-b"}),
             ),
             inject=_stop_backend_b,
+        ),
+        Scenario(
+            name="backends_down",
+            expected=Expected(
+                verdict="unhealthy",
+                fault_type="backend_down",
+                components=frozenset({"backend-a", "backend-b"}),
+            ),
+            inject=_stop_both_backends,
+        ),
+        Scenario(
+            # 网关停了以后它自己的指标都是旧数据（up{job="infergate"}=0）
+            name="gateway_down",
+            expected=Expected(
+                verdict="unhealthy",
+                fault_type="gateway_down",
+                components=frozenset({"gateway"}),
+            ),
+            inject=_stop_gateway,
+        ),
+        Scenario(
+            # 暂停的容器 Docker 仍报告 running=1，关键证据是网关探测为 0 与之矛盾、
+            # 以及约 30 秒的 transport_error
+            name="backend_b_paused",
+            expected=Expected(
+                verdict="degraded",
+                fault_type="backend_unresponsive",
+                components=frozenset({"backend-b"}),
+            ),
+            inject=_pause_backend_b,
         ),
         # 标准答案取 unknown：没有请求就没有业务证据。与 healthy 的"无需任何人处理"
         # 存在歧义，暂不改 verdict 的说明，留作检验 system prompt / skill 的对照。

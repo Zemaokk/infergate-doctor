@@ -37,6 +37,23 @@ class Infra:
 
     def reset(self) -> None:
         """删除两个项目的容器和数据卷，再重新启动：每次运行都从同一个干净的起点开始。"""
+        # 上一个场景可能暂停了容器（docker pause）；先恢复，避免 down 停不掉它
+        paused = subprocess.run(
+            [
+                "docker",
+                "ps",
+                "-q",
+                "--filter",
+                "status=paused",
+                "--filter",
+                "label=com.docker.compose.project=infergate-app",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.split()
+        if paused:
+            self.docker("unpause", *paused)
         self.compose(self.app_compose, "down", "-v")
         self.compose(self.obs_compose, "down", "-v")
         self.compose(self.obs_compose, "up", "-d")
