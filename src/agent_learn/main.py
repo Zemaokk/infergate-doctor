@@ -197,7 +197,17 @@ def require_http_url(env_name: str) -> str:
     return value.rstrip("/")
 
 
-def main():
+@dataclass(frozen=True)
+class Runtime:
+    """运行 Agent 需要的外部依赖，由 .env 构造；main() 和评估运行器共用。"""
+
+    client: OpenAI
+    model: str
+    context: ToolUseContext
+    http_client: httpx2.Client  # 用完要 close
+
+
+def build_runtime() -> Runtime:
     load_dotenv()
     api_key = os.getenv("APIKEY")
     base_url = os.getenv("BASEURL")
@@ -215,6 +225,17 @@ def main():
         prometheus_url=prom_url,
         jaeger_url=jaeger_url,
         loki_url=loki_url,
+    )
+    return Runtime(client=client, model=model, context=context, http_client=http_client)
+
+
+def main():
+    rt = build_runtime()
+    client, model, context, http_client = (
+        rt.client,
+        rt.model,
+        rt.context,
+        rt.http_client,
     )
 
     tracer = Tracer()

@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 agent-learn = "agent_learn.main:main"
+agent-eval = "agent_learn.evals.runner:main"
 
 [build-system]
 requires = ["uv_build>=0.12.2,<0.13.0"]
