@@ -14,6 +14,9 @@ class Tool:
     # 同一个类既生成发给模型的 schema，也在 run_tool_call 里解析模型传回的参数
     input_schema: type[BaseModel]
     fn: Callable[[BaseModel, ToolUseContext], str]
+    # 终止工具：调用成功（参数校验通过、执行没出错）后 Agent 循环立即结束，
+    # 参数作为最终结果交给调用方。用于 submit_verdict 这类"交卷"工具
+    terminal: bool = False
 
     @property
     def schema(self) -> dict:

@@ -132,6 +132,7 @@ def test_normal_path():
     # 检查 agent result
     assert result.status == "completed"
     assert result.content == "答案是 3"
+    assert result.submission is None  # 没有调用终止工具
 
     # 检查 harness 添加的 tool_result message
     assert fake.calls[1]["messages"][2]["role"] == "tool"
@@ -263,3 +264,78 @@ def test_tool_error_does_not_fail_agent():
     for name in ("step", "llm.chat"):
         for s in spans_named(t.spans, name=name):
             assert s.status != "ERROR"
+
+
+VERDICT = {
+    "verdict": "degraded",
+    "fault_type": "backend_down",
+    "components": ["backend-b"],
+    "cause": "backend-b container_running=0",
+}
+
+
+def run_with(responses: list[ChatCompletion]):
+    fake = FakeCompletions(responses=responses)
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    t = Tracer()
+    result = run_agent(
+        question="InferGate 健康吗",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=t,
+        context=ToolUseContext(),
+    )
+    return result, fake, t
+
+
+# 终止工具：提交成功后立即结束，不再调用模型
+def test_submit_verdict_ends_loop():
+    result, fake, t = run_with(
+        [tool_call_response("submit_verdict", VERDICT, "call_submit_1")]
+    )
+
+    assert result.status == "completed"
+    assert len(fake.calls) == 1  # 交卷后没有第二次模型调用
+    assert result.submission.verdict == "degraded"
+    assert result.submission.components == ["backend-b"]
+    # tool_call id 仍然有回应，messages 可以原样续写
+    assert result.messages[-1]["role"] == "tool"
+    assert result.messages[-1]["tool_call_id"] == "call_submit_1"
+    assert t.spans[0].attributes["result_status"] == "completed"
+
+
+# 校验失败：错误回送给模型，循环继续，修正后的提交才算数
+def test_invalid_submission_lets_model_retry():
+    bad = VERDICT | {"verdict": "broken"}
+    result, fake, _ = run_with(
+        [
+            tool_call_response("submit_verdict", bad, "call_submit_bad"),
+            tool_call_response("submit_verdict", VERDICT, "call_submit_ok"),
+        ]
+    )
+
+    assert len(fake.calls) == 2
+    retry_msg = fake.calls[1]["messages"][2]
+    assert retry_msg["tool_call_id"] == "call_submit_bad"
+    assert retry_msg["content"].startswith("error: invalid arguments: verdict")
+    assert result.submission.verdict == "degraded"
+
+
+# 步数用完都没交卷：submission 为 None，状态是 max_steps
+def test_no_submission_before_max_steps():
+    query = tool_call_response("calculator", {"expression": "1+1"}, "call_calc")
+    fake = FakeCompletions(responses=[query, query])
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    result = run_agent(
+        question="InferGate 健康吗",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=Tracer(),
+        context=ToolUseContext(),
+        max_steps=2,
+    )
+
+    assert result.status == "max_steps"
+    assert result.submission is None

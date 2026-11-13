@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 import httpx2
 from dotenv import load_dotenv
 from openai import APIError, OpenAI
+from pydantic import BaseModel
 
 import agent_learn.tools
 from agent_learn.tools.run_tool_call import run_tool_call
@@ -21,6 +22,8 @@ class AgentResult:
     status: Literal["completed", "max_steps", "abnormal_finish"]
     messages: list[dict]
     api_finish_reason: str | None
+    # 终止工具（如 submit_verdict）校验通过的参数；没有调用过终止工具时为 None
+    submission: BaseModel | None = None
 
 
 def run_agent(
@@ -116,7 +119,9 @@ def run_agent(
                         api_finish_reason=response.choices[0].finish_reason,
                     )
 
-                # 执行工具，并组装上下文
+                # 执行工具，并组装上下文。
+                # 同一条消息里的工具全部执行完（每个 tool_call id 都要有回应），再看有没有成功的终止工具
+                submission = None
                 for tool_call in response.choices[0].message.tool_calls:
                     with tracer.span(
                         name=f"tool.{tool_call.function.name}", parent=span_step
@@ -143,6 +148,22 @@ def run_agent(
                             span_tool_call.attributes.update(
                                 {"error": tool_result.error}
                             )
+                        elif registry[tool_call.function.name].terminal:
+                            submission = tool_result.params
+
+                # 终止工具调用成功：结束循环。
+                # 校验失败时 submission 仍为 None，错误已作为 tool 消息回送，模型可以修正后重新提交
+                if submission is not None:
+                    span_agent_run.attributes.update(
+                        {"result_status": "completed", "actual_step_count": count}
+                    )
+                    return AgentResult(
+                        content=response.choices[0].message.content,
+                        status="completed",
+                        messages=messages,
+                        api_finish_reason=response.choices[0].finish_reason,
+                        submission=submission,
+                    )
 
         # 处理达到 max_steps 的情况
         span_agent_run.status = "ERROR"
@@ -191,7 +212,7 @@ def main():
     max_steps = 10
     try:
         res = run_agent(
-            question="InferGate 最近 1 小时有没有失败的请求？找一个失败的请求，告诉我它的耗时花在了哪里。",
+            question="现在 InferGate 健康吗？依据是什么？",
             client=client,
             model=model,
             registry=agent_learn.tools.REGISTRY,

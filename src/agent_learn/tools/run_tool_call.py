@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from openai.types.chat import ChatCompletionMessageFunctionToolCall as ToolCall
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from agent_learn.tools.base import Tool
 from agent_learn.tools.tool_use_context import ToolUseContext
@@ -12,6 +12,7 @@ class ToolResult:
     message: dict  # 发给模型的 tool 消息
     is_error: bool  # 给 harness / trace 的机器可读标志
     error: str | None  # 原始错误类型与信息，成功时为 None
+    params: BaseModel | None = None  # 校验通过的参数；终止工具的参数就是 Agent 的最终结果
 
 
 def _tool_message(tool_call: ToolCall, content: str) -> dict:
@@ -72,5 +73,8 @@ def run_tool_call(
         )
 
     return ToolResult(
-        message=_tool_message(tool_call, content), is_error=False, error=None
+        message=_tool_message(tool_call, content),
+        is_error=False,
+        error=None,
+        params=params,
     )
