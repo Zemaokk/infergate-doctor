@@ -25,22 +25,40 @@ WARMUP_SECONDS = 60  # 先让成功请求的序列存在，并给 rate() 攒够�
 MAX_STEPS = 10
 
 
+GRADED_FIELDS = ("verdict", "status", "fault_type", "top1", "top3")
+
+
+def _top_k(ranked: list[str], expected: frozenset[str], k: int) -> bool:
+    """排序列表的前 k 个是否覆盖了全部真实组件；没有真实组件时，要求答题卡也为空。"""
+    if not expected:
+        return not ranked
+    return expected <= set(ranked[:k])
+
+
 def grade(submission: dict | None, expected: Expected) -> dict:
-    """逐字段精确比对。没交答题卡算全错；components 按集合比较，不看顺序。"""
+    """逐字段精确比对。没交答题卡算全错。
+
+    components 是按可能性排序的列表：top1 要求第一个就命中（多组件故障时第一个属于其中之一，
+    且所有真实组件都在前 3 个里），top3 要求前 3 个覆盖全部真实组件。严格正确 = 前四项 + top3。
+    """
     if submission is None:
         return {
             "submitted": False,
-            "verdict": False,
-            "fault_type": False,
-            "components": False,
+            **dict.fromkeys(GRADED_FIELDS, False),
             "all_correct": False,
         }
+    ranked = submission["components"]
+    top3 = _top_k(ranked, expected.components, 3)
+    top1 = top3 and (not expected.components or ranked[0] in expected.components)
     checks = {
         "verdict": submission["verdict"] == expected.verdict,
+        "status": submission["status"] == expected.status,
         "fault_type": submission["fault_type"] == expected.fault_type,
-        "components": frozenset(submission["components"]) == expected.components,
+        "top1": top1,
+        "top3": top3,
     }
-    return {"submitted": True, **checks, "all_correct": all(checks.values())}
+    strict = all(checks[f] for f in ("verdict", "status", "fault_type", "top3"))
+    return {"submitted": True, **checks, "all_correct": strict}
 
 
 def _token_usage(tracer: Tracer) -> dict:
@@ -108,6 +126,7 @@ def run_once(
         "model": rt.model,
         "expected": {
             "verdict": scenario.expected.verdict,
+            "status": scenario.expected.status,
             "fault_type": scenario.expected.fault_type,
             "components": sorted(scenario.expected.components),
         },
@@ -127,7 +146,16 @@ def _count(rs: list[dict], key: str) -> str:
 
 
 def summarize(records: list[dict]) -> str:
-    lines = ["scenario   runs  verdict  fault  comps  all  pass^k  steps  tokens"]
+    header = [
+        "scenario".ljust(18),
+        "runs",
+        *GRADED_FIELDS,
+        "all",
+        "pass^k",
+        "steps",
+        "tokens",
+    ]
+    lines = ["  ".join(header)]
     for name in dict.fromkeys(r["scenario"] for r in records):
         rs = [r for r in records if r["scenario"] == name]
         n = len(rs)
@@ -135,11 +163,15 @@ def summarize(records: list[dict]) -> str:
         passk = "yes" if all(r["grade"]["all_correct"] for r in rs) else "no"
         steps = sum(r["steps"] or 0 for r in rs) / n
         tokens = sum(r["prompt_tokens"] + r["completion_tokens"] for r in rs) / n
-        lines.append(
-            f"{name:<10} {n:>4}  {_count(rs, 'verdict'):>7}  {_count(rs, 'fault_type'):>5}  "
-            f"{_count(rs, 'components'):>5}  {_count(rs, 'all_correct'):>3}  {passk:>6}  "
-            f"{steps:>5.1f}  {tokens:>6.0f}"
-        )
+        cells = [name.ljust(18), str(n).rjust(4)]
+        cells += [_count(rs, f).rjust(len(f)) for f in GRADED_FIELDS]
+        cells += [
+            _count(rs, "all_correct").rjust(3),
+            passk.rjust(6),
+            f"{steps:>5.1f}",
+            f"{tokens:>6.0f}",
+        ]
+        lines.append("  ".join(cells))
     return "\n".join(lines)
 
 
@@ -179,7 +211,7 @@ def main() -> None:
                     f.write(json.dumps(record, ensure_ascii=False) + "\n")
                 print(
                     f"[{name} #{i}] {record['status']} "
-                    f"submission={record['submission'] and {k: record['submission'][k] for k in ('verdict', 'fault_type', 'components')}} "
+                    f"submission={record['submission'] and {k: record['submission'][k] for k in ('verdict', 'status', 'fault_type', 'components')}} "
                     f"all_correct={record['grade']['all_correct']}",
                     flush=True,
                 )

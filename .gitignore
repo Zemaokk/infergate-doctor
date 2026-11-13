@@ -14,3 +14,4 @@ wheels/
 
 traces/
 eval-results/
+.DS_Store

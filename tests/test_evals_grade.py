@@ -2,13 +2,24 @@ from agent_learn.evals.runner import grade, summarize
 from agent_learn.evals.scenarios import Expected
 
 EXP = Expected(
-    verdict="degraded", fault_type="backend_down", components=frozenset({"backend-b"})
+    verdict="degraded",
+    status="ongoing",
+    fault_type="backend_down",
+    components=frozenset({"backend-b"}),
 )
+BOTH = Expected(
+    verdict="unhealthy",
+    status="ongoing",
+    fault_type="backend_down",
+    components=frozenset({"backend-a", "backend-b"}),
+)
+NONE = Expected(verdict="healthy", status="none", fault_type="none")
 
 
 def sub(**kw):
     return {
         "verdict": "degraded",
+        "status": "ongoing",
         "fault_type": "backend_down",
         "components": ["backend-b"],
         "cause": "x",
@@ -20,31 +31,46 @@ def test_all_fields_match():
     assert g == {
         "submitted": True,
         "verdict": True,
+        "status": True,
         "fault_type": True,
-        "components": True,
+        "top1": True,
+        "top3": True,
         "all_correct": True,
     }
 
 
 def test_each_field_is_graded_separately():
-    g = grade(sub(fault_type="backend_unresponsive"), EXP)
-    assert g["verdict"] and g["components"]
-    assert not g["fault_type"] and not g["all_correct"]
+    g = grade(sub(status="recovered"), EXP)
+    assert g["verdict"] and g["fault_type"] and g["top3"]
+    assert not g["status"] and not g["all_correct"]
 
 
-def test_components_compare_as_sets():
-    exp = Expected("unhealthy", "backend_down", frozenset({"backend-a", "backend-b"}))
-    assert grade(sub(verdict="unhealthy", components=["backend-b", "backend-a"]), exp)[
-        "components"
+def test_ranked_components_top1_and_top3():
+    # 真实组件排在第二位：top3 命中，top1 不命中，严格正确仍成立
+    g = grade(sub(components=["gateway", "backend-b"]), EXP)
+    assert g["top3"] and not g["top1"] and g["all_correct"]
+    # 排在第四位：超出前 3 个，都不命中
+    g = grade(sub(components=["gateway", "backend-a", "loki", "backend-b"]), EXP)
+    assert not g["top3"] and not g["top1"]
+
+
+def test_multi_component_fault_needs_all_in_top3():
+    assert grade(sub(verdict="unhealthy", components=["backend-b", "backend-a"]), BOTH)[
+        "top3"
     ]
-    assert not grade(sub(verdict="unhealthy", components=["backend-b"]), exp)[
-        "components"
-    ]
+    g = grade(sub(verdict="unhealthy", components=["backend-b"]), BOTH)
+    assert not g["top3"] and not g["top1"]
+
+
+def test_no_fault_expects_empty_components():
+    ok = sub(verdict="healthy", status="none", fault_type="none", components=[])
+    assert grade(ok, NONE)["all_correct"]
+    assert not grade(ok | {"components": ["backend-b"]}, NONE)["top3"]
 
 
 def test_missing_submission_fails_everything():
     g = grade(None, EXP)
-    assert g["submitted"] is False and g["all_correct"] is False
+    assert g["submitted"] is False and g["all_correct"] is False and g["top1"] is False
 
 
 def test_summary_pass_k_needs_every_run_correct():
@@ -57,4 +83,5 @@ def test_summary_pass_k_needs_every_run_correct():
     }
     bad = ok | {"grade": grade(sub(verdict="healthy"), EXP)}
     row = summarize([ok, ok, bad]).splitlines()[1].split()
-    assert row[:7] == ["s", "3", "2/3", "3/3", "3/3", "2/3", "no"]
+    # scenario runs verdict status fault_type top1 top3 all pass^k
+    assert row[:9] == ["s", "3", "2/3", "3/3", "3/3", "3/3", "3/3", "2/3", "no"]

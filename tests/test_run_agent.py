@@ -268,6 +268,7 @@ def test_tool_error_does_not_fail_agent():
 
 VERDICT = {
     "verdict": "degraded",
+    "status": "ongoing",
     "fault_type": "backend_down",
     "components": ["backend-b"],
     "cause": "backend-b container_running=0",

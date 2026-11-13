@@ -15,6 +15,7 @@ QUESTION = "现在 InferGate 健康吗？依据是什么？"
 @dataclass(frozen=True)
 class Expected:
     verdict: str
+    status: str  # none / ongoing / recovered
     fault_type: str
     components: frozenset[str] = frozenset()
 
@@ -56,12 +57,13 @@ SCENARIOS: dict[str, Scenario] = {
     for s in [
         Scenario(
             name="healthy",
-            expected=Expected(verdict="healthy", fault_type="none"),
+            expected=Expected(verdict="healthy", status="none", fault_type="none"),
         ),
         Scenario(
             name="backend_b_down",
             expected=Expected(
                 verdict="degraded",
+                status="ongoing",
                 fault_type="backend_down",
                 components=frozenset({"backend-b"}),
             ),
@@ -71,6 +73,7 @@ SCENARIOS: dict[str, Scenario] = {
             name="backends_down",
             expected=Expected(
                 verdict="unhealthy",
+                status="ongoing",
                 fault_type="backend_down",
                 components=frozenset({"backend-a", "backend-b"}),
             ),
@@ -81,6 +84,7 @@ SCENARIOS: dict[str, Scenario] = {
             name="gateway_down",
             expected=Expected(
                 verdict="unhealthy",
+                status="ongoing",
                 fault_type="gateway_down",
                 components=frozenset({"gateway"}),
             ),
@@ -92,6 +96,7 @@ SCENARIOS: dict[str, Scenario] = {
             name="backend_b_paused",
             expected=Expected(
                 verdict="degraded",
+                status="ongoing",
                 fault_type="backend_unresponsive",
                 components=frozenset({"backend-b"}),
             ),
@@ -102,7 +107,7 @@ SCENARIOS: dict[str, Scenario] = {
         # TODO：区分开发环境（无流量是常态）和通用环境，环境信息通过 system prompt 传入
         Scenario(
             name="no_traffic",
-            expected=Expected(verdict="unknown", fault_type="none"),
+            expected=Expected(verdict="unknown", status="none", fault_type="none"),
             traffic=False,
         ),
     ]
