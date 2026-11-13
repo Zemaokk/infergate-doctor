@@ -5,6 +5,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Literal
 
 from agent_learn.evals.infra import Infra
 
@@ -35,6 +36,8 @@ class Scenario:
     # 注入后反复检查，直到通过或超过 check_timeout 秒；不通过的运行作废，不计分
     check: Callable[[Infra], bool] = field(default=lambda infra: True)
     check_timeout: int = 60
+    # 开发集用来做失败分析和调整；测试集只在里程碑时运行、只用来报分数，不针对它调整
+    split: Literal["dev", "test"] = "dev"
 
 
 # ---- 生效检查用的小工具 ----

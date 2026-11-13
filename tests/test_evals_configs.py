@@ -1,0 +1,35 @@
+import pytest
+
+import agent_learn.tools
+from agent_learn.evals.configs import CONFIGS, AgentConfig
+from agent_learn.evals.runner import select_scenarios
+from agent_learn.evals.scenarios import SCENARIOS
+from agent_learn.prompts import SYSTEM_PROMPT
+
+
+def test_instructions_are_appended_after_the_fixed_prompt():
+    c = AgentConfig(name="x", instructions="先查错误率。")
+    # 固定部分（交卷规则、部署约定）原样保留在最前面，配置只能追加
+    assert c.system_prompt().startswith(SYSTEM_PROMPT)
+    assert c.system_prompt().endswith("先查错误率。")
+    assert AgentConfig(name="y").system_prompt() == SYSTEM_PROMPT
+
+
+def test_tools_subset_and_unknown_tool():
+    assert AgentConfig(name="all").registry() is agent_learn.tools.REGISTRY
+    sub = AgentConfig(name="s", tools=("query_prometheus", "submit_verdict")).registry()
+    assert list(sub) == ["query_prometheus", "submit_verdict"]
+    with pytest.raises(ValueError, match="unknown tools"):
+        AgentConfig(name="bad", tools=("no_such_tool",)).registry()
+
+
+def test_baseline_exists_and_uses_everything():
+    b = CONFIGS["baseline"]
+    assert b.model is None and b.instructions == "" and b.tools is None
+
+
+def test_select_scenarios_by_split_and_name():
+    dev = select_scenarios(None, "dev")
+    assert dev and all(s.split == "dev" for s in dev)
+    assert select_scenarios(None, "all") == list(SCENARIOS.values())
+    assert [s.name for s in select_scenarios(["healthy"], "test")] == ["healthy"]

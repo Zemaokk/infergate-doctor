@@ -69,6 +69,8 @@ def run_agent(
                     span_llm_chat.attributes.update(
                         {
                             "finish_reason": response.choices[0].finish_reason,
+                            # 中转站背后的模型可能变化：记录 API 实际返回的名字
+                            "response_model": response.model,
                             "prompt_tokens": response.usage.prompt_tokens,
                             "completion_tokens": response.usage.completion_tokens,
                             "tool_calls_num": len(

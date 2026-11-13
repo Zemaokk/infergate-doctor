@@ -75,6 +75,7 @@ def test_missing_submission_fails_everything():
 
 def test_summary_pass_k_needs_every_run_correct():
     ok = {
+        "config": "baseline",
         "scenario": "s",
         "status": "completed",
         "grade": grade(sub(), EXP),
@@ -84,12 +85,25 @@ def test_summary_pass_k_needs_every_run_correct():
     }
     bad = ok | {"grade": grade(sub(verdict="healthy"), EXP)}
     row = summarize([ok, ok, bad]).splitlines()[1].split()
-    # scenario runs verdict status fault_type top1 top3 all pass^k void
-    assert row[:10] == ["s", "3", "2/3", "3/3", "3/3", "3/3", "3/3", "2/3", "no", "0"]
+    # config scenario runs verdict status fault_type top1 top3 all pass^k void
+    assert row[:11] == [
+        "baseline",
+        "s",
+        "3",
+        "2/3",
+        "3/3",
+        "3/3",
+        "3/3",
+        "3/3",
+        "2/3",
+        "no",
+        "0",
+    ]
 
 
 def test_void_runs_are_excluded_from_scores():
     ok = {
+        "config": "baseline",
         "scenario": "s",
         "status": "completed",
         "grade": grade(sub(), EXP),
@@ -97,7 +111,21 @@ def test_void_runs_are_excluded_from_scores():
         "prompt_tokens": 100,
         "completion_tokens": 10,
     }
-    void = {"scenario": "s", "status": "void"}
+    void = {"config": "baseline", "scenario": "s", "status": "void"}
     row = summarize([ok, void]).splitlines()[1].split()
-    assert row[1] == "1" and row[7] == "1/1" and row[9] == "1"
+    assert row[2] == "1" and row[8] == "1/1" and row[10] == "1"
     assert "all 1 runs void" in summarize([void])
+
+
+def test_summary_groups_by_config():
+    base = {
+        "scenario": "s",
+        "status": "completed",
+        "steps": 3,
+        "prompt_tokens": 100,
+        "completion_tokens": 10,
+    }
+    a = base | {"config": "a", "grade": grade(sub(), EXP)}
+    b = base | {"config": "b", "grade": grade(sub(verdict="healthy"), EXP)}
+    rows = [line.split() for line in summarize([a, b]).splitlines()[1:]]
+    assert [(r[0], r[8]) for r in rows] == [("a", "1/1"), ("b", "0/1")]
