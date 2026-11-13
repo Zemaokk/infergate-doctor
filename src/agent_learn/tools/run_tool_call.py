@@ -12,7 +12,9 @@ class ToolResult:
     message: dict  # 发给模型的 tool 消息
     is_error: bool  # 给 harness / trace 的机器可读标志
     error: str | None  # 原始错误类型与信息，成功时为 None
-    params: BaseModel | None = None  # 校验通过的参数；终止工具的参数就是 Agent 的最终结果
+    params: BaseModel | None = (
+        None  # 校验通过的参数；终止工具的参数就是 Agent 的最终结果
+    )
 
 
 def _tool_message(tool_call: ToolCall, content: str) -> dict:

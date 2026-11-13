@@ -14,7 +14,9 @@ from agent_learn.tools.run_tool_call import run_tool_call
 from agent_learn.tools.tool_use_context import ToolUseContext
 
 FIXTURE = Path(__file__).parent / "fixtures" / "jaeger_trace.json"
-TRACE = json.loads(FIXTURE.read_text())["data"][0]  # 1 个请求 span + 1 个 backend_attempt
+TRACE = json.loads(FIXTURE.read_text())["data"][
+    0
+]  # 1 个请求 span + 1 个 backend_attempt
 
 
 def trace() -> dict:
@@ -68,7 +70,13 @@ def test_tags_are_filtered_and_renamed():
     assert "backend_id=backend-a" in child_line
     assert "outcome=completed" in child_line
     assert "status=OK" in child_line  # 状态类 tag 必须保留
-    for noise in ("otel.scope.name", "span.kind", "request_id", "duration_sec", "infergate."):
+    for noise in (
+        "otel.scope.name",
+        "span.kind",
+        "request_id",
+        "duration_sec",
+        "infergate.",
+    ):
         assert noise not in out
 
 
@@ -174,7 +182,10 @@ def call_tool(http, trace_id: str = TID, url: str | None = JAEGER_URL):
         {
             "id": "call_trace",
             "type": "function",
-            "function": {"name": "query_trace", "arguments": json.dumps({"trace_id": trace_id})},
+            "function": {
+                "name": "query_trace",
+                "arguments": json.dumps({"trace_id": trace_id}),
+            },
         }
     )
     context = ToolUseContext(http_client=http, jaeger_url=url)
@@ -228,7 +239,9 @@ def test_tool_connection_failure_says_backend_unavailable():
 
 
 def test_tool_other_transport_error_is_not_called_unavailable():
-    exc = httpx2.UnsupportedProtocol("Request URL is missing an 'http://' or 'https://' protocol.")
+    exc = httpx2.UnsupportedProtocol(
+        "Request URL is missing an 'http://' or 'https://' protocol."
+    )
     content = call_tool(FakeHTTP(exc=exc)).message["content"]
     assert "unavailable" not in content
     assert "UnsupportedProtocol" in content
@@ -242,7 +255,10 @@ def test_tool_unexpected_status_does_not_parse_body():
 
 @pytest.mark.parametrize(
     "http, url",
-    [pytest.param(None, JAEGER_URL, id="no-client"), pytest.param(FakeHTTP(), None, id="no-url")],
+    [
+        pytest.param(None, JAEGER_URL, id="no-client"),
+        pytest.param(FakeHTTP(), None, id="no-url"),
+    ],
 )
 def test_tool_not_configured(http, url):
     res = call_tool(http, url=url)

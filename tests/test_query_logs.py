@@ -81,7 +81,9 @@ def test_streams_multiple_streams_prefix_labels():
     data = copy.deepcopy(STREAMS)
     other = copy.deepcopy(data[0])
     other["stream"]["service"] = "backend-a"
-    other["values"] = [[str(int(data[0]["values"][0][0]) + 1), 'INFO: "GET /health HTTP/1.1" 200 OK']]
+    other["values"] = [
+        [str(int(data[0]["values"][0][0]) + 1), 'INFO: "GET /health HTTP/1.1" 200 OK']
+    ]
     out = format_streams(data + [other], "15m")
     assert "[service=backend-a] INFO" in out
     assert "[service=gateway] {" in out
@@ -138,7 +140,9 @@ class FakeResponse:
 
 
 class FakeHTTP:
-    def __init__(self, response: FakeResponse | None = None, exc: Exception | None = None):
+    def __init__(
+        self, response: FakeResponse | None = None, exc: Exception | None = None
+    ):
         self.response, self.exc = response, exc
         self.calls: list[dict] = []
 
@@ -149,7 +153,9 @@ class FakeHTTP:
         return self.response
 
 
-def call_tool(http, query='{service="gateway"}', since="15m", url: str | None = LOKI_URL):
+def call_tool(
+    http, query='{service="gateway"}', since="15m", url: str | None = LOKI_URL
+):
     args = {"query": query, "since": since}
     tool_call = ChatCompletionMessageFunctionToolCall.model_validate(
         {
@@ -221,7 +227,10 @@ def test_tool_unexpected_status():
 
 @pytest.mark.parametrize(
     "http, url",
-    [pytest.param(None, LOKI_URL, id="no-client"), pytest.param(FakeHTTP(), None, id="no-url")],
+    [
+        pytest.param(None, LOKI_URL, id="no-client"),
+        pytest.param(FakeHTTP(), None, id="no-url"),
+    ],
 )
 def test_tool_not_configured(http, url):
     res = call_tool(http, url=url)

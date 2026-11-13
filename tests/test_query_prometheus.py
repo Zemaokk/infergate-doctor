@@ -86,7 +86,9 @@ def test_small_value_is_not_rounded_to_zero():
 
 def test_large_values_are_not_truncated():
     """按有效数字取整会把 150825 变成 1.508e+05、时间戳变成 1.763e+09，所以原样输出。"""
-    out = format_vector([series("backend-a", "150825"), series("backend-b", "1763000000.123")])
+    out = format_vector(
+        [series("backend-a", "150825"), series("backend-b", "1763000000.123")]
+    )
     assert out.splitlines()[2] == "backend=backend-a 150825"
     assert out.splitlines()[3] == "backend=backend-b 1763000000.123"
 
