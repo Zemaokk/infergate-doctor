@@ -108,6 +108,7 @@ def run_agent_once(
     record: dict = {
         "scenario": scenario.name,
         "split": scenario.split,
+        "difficulty": scenario.difficulty,
         "run": run_index,
         "config": config.name,
         "order": order,  # 同一实例里第几个运行：用来检查顺序是否影响结果
@@ -177,17 +178,18 @@ def run_instance(
 
     records: list[dict] = []
     traffic = Traffic(gateway_url) if scenario.traffic else None
+    cleanup = None  # 注入启动的后台线程（突发流量、flapping）的清理函数
     try:
         # 故障注入（预热前或预热后），然后等生效检查通过（不通过的实例作废，所有配置都不运行）
         try:
             if scenario.inject_at == "before_traffic":
-                scenario.inject(infra)
+                cleanup = scenario.inject(infra)
             if traffic:
                 traffic.start()
                 print(f"{tag} warmup {WARMUP_SECONDS}s", flush=True)
                 time.sleep(WARMUP_SECONDS)
             if scenario.inject_at == "after_warmup":
-                scenario.inject(infra)
+                cleanup = scenario.inject(infra)
             passed, waited = infra.wait_until(scenario.check, scenario.check_timeout)
             check = {"passed": passed, "waited": waited}
         except (RuntimeError, subprocess.CalledProcessError) as e:
@@ -227,6 +229,8 @@ def run_instance(
                 record = run_agent_once(scenario, run_index, config, order, rt, out_dir)
                 records.append(record | {"check": check})
     finally:
+        if cleanup:
+            cleanup()
         if traffic:
             traffic.stop()
     traffic_counts = dict(traffic.status_counts) if traffic else {}

@@ -67,6 +67,7 @@ RECOVERED = {
     'changes(container_started_at_seconds{service="backend-b"}[5m])': 1,
     "min(infergate_backend_healthy)": 1,
     'container_running{service="backend-b"}': 1,
+    'sum(infergate_requests_total{outcome="completed"})': 40,
 }
 
 
@@ -111,3 +112,63 @@ def test_traffic_stop_is_safe_before_start():
     from agent_learn.evals.infra import Traffic
 
     Traffic("http://127.0.0.1:1").stop()  # 不应抛出 RuntimeError
+
+
+def test_splits_and_difficulty():
+    dev = [s for s in sc.SCENARIOS.values() if s.split == "dev"]
+    test = [s for s in sc.SCENARIOS.values() if s.split == "test"]
+    assert (len(dev), len(test)) == (8, 10)
+    assert {s.difficulty for s in test} == {"L2", "L3"}  # 测试集不放 L1
+
+
+def test_expected_answers_fit_the_answer_sheet():
+    from typing import get_args
+
+    from agent_learn.tools import submit_verdict as sv
+
+    for s in sc.SCENARIOS.values():
+        e = s.expected
+        assert e.verdict in get_args(sv.Verdict), s.name
+        assert e.status in get_args(sv.Status), s.name
+        assert e.fault_type in get_args(sv.FaultType), s.name
+        assert e.components <= set(get_args(sv.Component)), s.name
+        # 没有故障时不应列出组件；有故障时（overloaded 除外）至少有一个
+        if e.status == "none" or e.fault_type == "overloaded":
+            assert not e.components, s.name
+        else:
+            assert e.components, s.name
+
+
+def test_overloaded_needs_rejections_well_above_threshold():
+    base = {
+        "sum(infergate_requests_total)": 100,
+        "min(infergate_backend_healthy)": 1,
+    }
+    rejected = 'sum(infergate_requests_total{reason=~"rate_limit_exceeded|concurrency_limit_exceeded"})'
+    assert sc._overloaded_check(FakeInfra(base | {rejected: 40}))
+    # 6% 虽然超过约定的 5%，但离阈值太近，作废
+    assert not sc._overloaded_check(FakeInfra(base | {rejected: 6}))
+    # 出现系统错误：答案就不只是 overloaded 了
+    errors = f"sum(infergate_requests_total{{{sc.SYSTEM_ERRORS}}})"
+    assert not sc._overloaded_check(FakeInfra(base | {rejected: 40, errors: 1}))
+
+
+def test_invalid_key_flood_allows_only_missing_key_rejections():
+    base = HEALTHY_BACKENDS | {
+        'sum(infergate_requests_total{reason="invalid_infergate_key"})': 200,
+        'sum(infergate_requests_total{outcome="completed"})': 30,
+    }
+    assert sc._invalid_key_check(FakeInfra(base))
+    other = 'sum(infergate_requests_total{outcome!="completed", reason!="invalid_infergate_key"})'
+    assert not sc._invalid_key_check(FakeInfra(base | {other: 3}))
+
+
+def test_gateway_restarted_needs_down_trace_and_current_up():
+    base = HEALTHY_BACKENDS | {
+        'up{job="infergate"}': 1,
+        'min_over_time(up{job="infergate"}[5m])': 0,
+        'changes(container_started_at_seconds{service="gateway"}[5m])': 1,
+        'sum(infergate_requests_total{outcome="completed"})': 5,
+    }
+    assert sc._gateway_restarted_check(FakeInfra(base))
+    assert not sc._gateway_restarted_check(FakeInfra(base | {'up{job="infergate"}': 0}))

@@ -36,6 +36,16 @@ class Infra:
     def docker(self, *args: str) -> None:
         subprocess.run(["docker", *args], check=True)
 
+    def container_running(self, name: str) -> bool:
+        """直接问 Docker 容器是否在运行。Prometheus 本身停掉时，生效检查只能用它。"""
+        out = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", name],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        return out == "true"
+
     def reset(self) -> None:
         """删除两个项目的容器和数据卷，再重新启动：每次运行都从同一个干净的起点开始。"""
         # 上一个场景可能暂停了容器（docker pause）；先恢复，避免 down 停不掉它
@@ -116,9 +126,18 @@ class Traffic:
     流式请求要读完整个响应体，网关才会记录完整的耗时和 outcome；
     交替发送也让 infergate_request_first_byte_seconds 有样本。"""
 
-    def __init__(self, gateway_url: str, interval: float = 2.0):
+    def __init__(
+        self,
+        gateway_url: str,
+        interval: float = 2.0,
+        key: str | None = "demo",
+        name: str = "",
+    ):
         self.url = f"{gateway_url}/v1/chat/completions"
         self.interval = interval
+        # key=None 表示不带 X-InferGate-Key（网关返回 400 invalid_infergate_key）
+        self.headers = {"X-InferGate-Key": key} if key is not None else {}
+        self.prefix = f"{name}:" if name else ""
         self.status_counts: Counter[str] = Counter()  # 状态码的分布
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -136,13 +155,13 @@ class Traffic:
                 }
                 try:
                     with client.stream(
-                        "POST", self.url, headers={"X-InferGate-Key": "demo"}, json=body
+                        "POST", self.url, headers=self.headers, json=body
                     ) as r:
                         for _ in r.iter_bytes():
                             pass
-                    self.status_counts[f"{kind}:{r.status_code}"] += 1
+                    self.status_counts[f"{self.prefix}{kind}:{r.status_code}"] += 1
                 except httpx2.TransportError as e:
-                    self.status_counts[f"{kind}:{type(e).__name__}"] += 1
+                    self.status_counts[f"{self.prefix}{kind}:{type(e).__name__}"] += 1
                 stream = not stream
                 self._stop.wait(self.interval)
 
@@ -153,3 +172,36 @@ class Traffic:
         self._stop.set()
         if self._thread.ident is not None:  # 注入在发流量之前就失败时，线程从未启动
             self._thread.join(timeout=40)
+
+
+class Flapper:
+    """后台线程：反复停止、启动一个容器，模拟时好时坏（flapping）。
+
+    stop() 结束循环并等线程退出；容器最后的状态不管，下一次运行前会被 reset 清理。
+    """
+
+    def __init__(
+        self, infra: Infra, container: str, down: float = 20.0, up: float = 25.0
+    ):
+        self.infra = infra
+        self.container = container
+        self.down = down
+        self.up = up
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            self.infra.docker("stop", self.container)
+            if self._stop.wait(self.down):
+                break
+            self.infra.docker("start", self.container)
+            self._stop.wait(self.up)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread.ident is not None:
+            self._thread.join(timeout=60)
