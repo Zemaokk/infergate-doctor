@@ -53,7 +53,8 @@ class SubmitVerdictInput(BaseModel):
     )
     status: Status = Field(
         description=(
-            "故障事件本身的状态。none=没有发现故障；ongoing=故障仍在持续；"
+            "故障事件本身的状态。none=没有发现故障；ongoing=故障或异常仍在持续"
+            "（流量归零也算：按部署约定应持续有请求）；"
             "recovered=最近发生过故障但现在已经恢复（如容器重新启动后恢复正常）。"
             "已恢复的故障按原来的 fault_type 和 components 填写"
         )
@@ -68,7 +69,7 @@ class SubmitVerdictInput(BaseModel):
             "overloaded=流量超出配置的容量，请求被限流或并发上限拒绝，组件本身正常；"
             "observability_down=某个观测组件不在运行或停止工作；"
             "observability_data_loss=观测数据缺失（如 Jaeger 重启后旧 trace 丢失、日志未送达 Loki）；"
-            "unknown=发现了异常但无法确定类型"
+            "unknown=发现了异常但无法确定类型（如流量归零，原因从网关一侧看不出来）"
         )
     )
     components: list[Component] = Field(

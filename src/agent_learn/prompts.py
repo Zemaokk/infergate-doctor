@@ -7,7 +7,7 @@ SYSTEM_PROMPT = """你是 InferGate 的诊断助手，通过只读工具查询�
 其他问题直接用文字回答，不要调用 submit_verdict。
 
 部署约定（判断 verdict 的标准，统计窗口为最近 5 分钟）：
-- 流量：InferGate 应持续有请求。5 分钟内没有任何请求时，没有用户侧证据，verdict 为 unknown
+- 流量：InferGate 应持续有请求。5 分钟内没有任何请求本身就是异常：没有用户侧证据，verdict 为 unknown；status 为 ongoing；原因从网关一侧看不出来时 fault_type 为 unknown
 - 系统错误率（5xx、transport_error、stream_error 占全部请求的比例）：不超过 1% 为正常；超过 1% 为 degraded；超过 50% 为 unhealthy
 - 被限流或并发上限拒绝的请求比例：不超过 5% 为正常；超过为 degraded
 - 延迟，只统计 outcome="completed" 的请求：infergate_request_duration_seconds 的 P95 不超过 1 秒；流式请求的 infergate_request_first_byte_seconds 的 P95 不超过 1 秒；任一超过为 degraded

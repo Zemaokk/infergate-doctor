@@ -124,6 +124,7 @@ def run_agent_once(
             context=rt.context,
             max_steps=MAX_STEPS,
             system_prompt=config.system_prompt(),
+            require_submission=True,  # 接口约定的执行：所有配置都打开
         )
         submission = res.submission.model_dump() if res.submission else None
         record |= {"status": res.status, "content": res.content}
@@ -145,6 +146,9 @@ def run_agent_once(
         "submission": submission,
         "grade": grade(submission, scenario.expected),
         "steps": run_span.attributes.get("actual_step_count") if run_span else None,
+        "reminded": run_span.attributes.get("submission_reminded")
+        if run_span
+        else None,
         "seconds": round(time.monotonic() - started, 1),
         **_token_usage(tracer),
         "trace": str(trace_path),

@@ -359,3 +359,53 @@ def test_system_prompt_goes_first():
     sent = fake.calls[0]["messages"]
     assert sent[0] == {"role": "system", "content": "sys"}
     assert sent[1] == {"role": "user", "content": "q"}
+
+
+def run_requiring_submission(responses: list[ChatCompletion]):
+    fake = FakeCompletions(responses=responses)
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=fake))
+    t = Tracer()
+    result = run_agent(
+        question="InferGate 健康吗",
+        client=client,
+        model="gpt-6-astra",
+        registry=agent_learn.tools.REGISTRY,
+        tracer=t,
+        context=ToolUseContext(),
+        require_submission=True,
+    )
+    return result, fake, t
+
+
+# 只写了报告没交卷：框架提醒一次，模型随后交卷
+def test_reminder_gets_the_submission():
+    result, fake, t = run_requiring_submission(
+        [
+            text_response("报告：backend-b 停了"),
+            tool_call_response("submit_verdict", VERDICT, "call_submit_after"),
+        ]
+    )
+    assert len(fake.calls) == 2
+    reminder = fake.calls[1]["messages"][-1]
+    assert reminder["role"] == "user"
+    assert "submit_verdict" in reminder["content"]
+    assert result.submission.verdict == "degraded"
+    assert t.spans[0].attributes["submission_reminded"] is True
+
+
+# 提醒之后仍不交卷：只提醒一次，然后结束，submission 为 None
+def test_reminder_is_sent_only_once():
+    result, fake, t = run_requiring_submission(
+        [text_response("报告一"), text_response("报告二")]
+    )
+    assert len(fake.calls) == 2
+    assert result.status == "completed"
+    assert result.submission is None
+    assert t.spans[0].attributes["submission_reminded"] is True
+
+
+# 默认不要求交卷：文字回答直接结束（查询类问题的出口不变）
+def test_text_answer_ends_without_reminder_by_default():
+    _, fake, t = run_with([text_response("最近没有失败的请求")])
+    assert len(fake.calls) == 1
+    assert t.spans[0].attributes["submission_reminded"] is False

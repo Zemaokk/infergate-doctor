@@ -27,6 +27,9 @@ class AgentResult:
     submission: BaseModel | None = None
 
 
+SUBMISSION_REMINDER = "你还没有调用 submit_verdict。请调用它提交这次诊断的结论；报告已经写好的话，直接提交即可。"
+
+
 def run_agent(
     question: str,
     *,
@@ -37,8 +40,12 @@ def run_agent(
     context: ToolUseContext,
     max_steps: int = 5,
     system_prompt: str | None = None,
+    require_submission: bool = False,
 ) -> AgentResult:
+    """require_submission=True 时（评估用），模型没调用终止工具就想结束，框架提醒它一次交卷；
+    提醒后仍不交卷才真正结束。这是接口约定的执行，对所有配置相同，不是诊断方法。"""
     messages = [{"role": "user", "content": question}]
+    reminded = False
     if system_prompt is not None:
         messages.insert(0, {"role": "system", "content": system_prompt})
     count = 0
@@ -115,8 +122,18 @@ def run_agent(
 
                 # 如果 tool_calls 为空，agentic loop 结束返回
                 if response.choices[0].message.tool_calls is None:
+                    if require_submission and not reminded:
+                        reminded = True
+                        messages.append(
+                            {"role": "user", "content": SUBMISSION_REMINDER}
+                        )
+                        continue
                     span_agent_run.attributes.update(
-                        {"result_status": "completed", "actual_step_count": count}
+                        {
+                            "result_status": "completed",
+                            "actual_step_count": count,
+                            "submission_reminded": reminded,
+                        }
                     )
                     return AgentResult(
                         content=response.choices[0].message.content,
@@ -164,6 +181,7 @@ def run_agent(
                         {
                             "result_status": "completed",
                             "actual_step_count": count,
+                            "submission_reminded": reminded,
                             # 写进 trace，评分时可以只看 trace 文件
                             "submission": submission.model_dump(),
                         }
