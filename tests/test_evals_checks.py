@@ -132,8 +132,9 @@ def test_expected_answers_fit_the_answer_sheet():
         assert e.status in get_args(sv.Status), s.name
         assert e.fault_type in get_args(sv.FaultType), s.name
         assert e.components <= set(get_args(sv.Component)), s.name
-        # 没有故障时不应列出组件；有故障时（overloaded 除外）至少有一个
-        if e.status == "none" or e.fault_type == "overloaded":
+        # 没有故障时不应列出组件；有故障时至少有一个，除非故障不在具体组件上
+        # （overloaded）或类型未知、无法定位（unknown，如流量归零）
+        if e.status == "none" or e.fault_type in ("overloaded", "unknown"):
             assert not e.components, s.name
         else:
             assert e.components, s.name

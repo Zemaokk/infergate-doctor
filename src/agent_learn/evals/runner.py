@@ -284,6 +284,30 @@ def summarize(records: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def regrade(out_dir: Path) -> str:
+    """用当前的标准答案重新给一次已完成运行的结果打分（标注修正后用），不重新运行 Agent。
+
+    原结果不改动，新的分数写到 results.regraded.jsonl 和 summary.regraded.txt。
+    """
+    with open(out_dir / "results.jsonl", encoding="utf-8") as f:
+        records = [json.loads(line) for line in f]
+    changed = 0
+    for r in records:
+        if r["status"] in ("void", "checked"):
+            continue
+        expected = SCENARIOS[r["scenario"]].expected
+        new_grade = grade(r["submission"], expected)
+        if new_grade != r["grade"]:
+            changed += 1
+        r["expected"] = _expected_dict(expected)
+        r["grade"] = new_grade
+    with open(out_dir / "results.regraded.jsonl", "w", encoding="utf-8") as f:
+        f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
+    summary = summarize(records)
+    (out_dir / "summary.regraded.txt").write_text(summary + "\n", encoding="utf-8")
+    return f"{changed} runs changed grade\n\n{summary}"
+
+
 def select_scenarios(names: list[str] | None, split: str) -> list[Scenario]:
     if names:
         return [SCENARIOS[n] for n in names]
@@ -316,7 +340,16 @@ def main() -> None:
         help="inject faults and run effectiveness checks without running the agent",
     )
     parser.add_argument("--seed", type=int, default=0, help="seed for the config order")
+    parser.add_argument(
+        "--regrade",
+        metavar="RESULT_DIR",
+        help="re-grade an existing run with the current expected answers, without running",
+    )
     args = parser.parse_args()
+
+    if args.regrade:
+        print(regrade(Path(args.regrade)))
+        return
 
     infergate_dir = os.getenv("INFERGATE_DIR")
     if not infergate_dir:

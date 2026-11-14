@@ -419,9 +419,13 @@ SCENARIOS: dict[str, Scenario] = {
             split="dev",
         ),
         Scenario(
-            # 部署约定：5 分钟内没有任何请求时没有用户侧证据，verdict 为 unknown
+            # 部署约定要求持续有请求：5 分钟内没有任何请求本身就是异常，
+            # 原因（上游断了？客户端停了？）从网关一侧看不出来，所以 fault_type 为 unknown。
+            # 标注修正（11 月 14 日）：原标准答案 none/none 与部署约定矛盾，依约定改为 ongoing/unknown
             name="no_traffic",
-            expected=Expected(verdict="unknown", status="none", fault_type="none"),
+            expected=Expected(
+                verdict="unknown", status="ongoing", fault_type="unknown"
+            ),
             check=_no_traffic_check,
             traffic=False,
             difficulty="L2",
