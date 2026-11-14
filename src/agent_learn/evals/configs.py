@@ -34,9 +34,19 @@ class AgentConfig:
         return {name: all_tools[name] for name in self.tools}
 
 
+# 诊断原则 v1：只从开发集的失败里总结，例子也只用开发集里出现过的信号，
+# 不能借用测试集的知识（否则测试集的结果就不再是"没见过的题"）。
+# 1 来自 recovered_incident：Agent 只看了当前值，没有回看窗口内的变化
+# 2 来自 alloy_down：Agent 没有查观测组件的 up，漏掉了观测故障
+PRINCIPLES_V1 = """诊断原则：
+1. 回看最近 5 分钟，而不只看当前值。瞬时值只说明此刻的状态；还要用 min_over_time、max_over_time、changes 等检查各组件的健康信号在窗口内有没有变化过，例如网关对后端的健康探测是否掉过、容器是否重启过。当前正常、但窗口内出过问题的，status 为 recovered，并按当时的故障填写 fault_type 和 components。
+2. 覆盖所有组件。下结论之前，先查看全部抓取目标的 up（包括观测组件）。观测组件的异常要写进答题卡的 fault_type 和 components，即使它不改变 verdict。"""
+
+
 CONFIGS: dict[str, AgentConfig] = {
     c.name: c
     for c in [
         AgentConfig(name="baseline"),
+        AgentConfig(name="principles", instructions=PRINCIPLES_V1),
     ]
 }

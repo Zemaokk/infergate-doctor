@@ -33,3 +33,15 @@ def test_select_scenarios_by_split_and_name():
     assert dev and all(s.split == "dev" for s in dev)
     assert select_scenarios(None, "all") == list(SCENARIOS.values())
     assert [s.name for s in select_scenarios(["healthy"], "test")] == ["healthy"]
+
+
+def test_principles_do_not_leak_test_set_knowledge():
+    from agent_learn.evals.configs import PRINCIPLES_V1
+
+    # 原则只能从开发集总结：不能出现测试集场景的名字
+    test_names = [s.name for s in SCENARIOS.values() if s.split == "test"]
+    for name in test_names:
+        assert name not in PRINCIPLES_V1
+    c = CONFIGS["principles"]
+    assert c.system_prompt().startswith(SYSTEM_PROMPT)
+    assert c.model is None and c.tools is None  # 只改指令这一个变量
