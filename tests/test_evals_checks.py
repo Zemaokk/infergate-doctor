@@ -87,3 +87,27 @@ def test_recovered_voids_when_users_were_affected():
     # 故障期间有失败请求时，按部署约定答案应是 degraded，与标准答案不符，作废
     failed = RECOVERED | {'sum(infergate_requests_total{outcome!="completed"})': 1}
     assert not sc._recovered_check(FakeInfra(failed))
+
+
+ALLOY_DOWN = HEALTHY_BACKENDS | {
+    'container_running{service="alloy"}': 0,
+    'up{job="alloy"}': 0,
+    'sum(infergate_requests_total{outcome="completed"})': 50,
+}
+
+
+def test_alloy_down_needs_logs_stopped_and_users_fine():
+    assert sc._alloy_down_check(FakeInfra(ALLOY_DOWN))
+    # Loki 还在收日志：误导信号不存在
+    still_logging = ALLOY_DOWN | {
+        "sum(increase(loki_distributor_lines_received_total[1m]))": 12
+    }
+    assert not sc._alloy_down_check(FakeInfra(still_logging))
+    # Prometheus 还没发现 Alloy 停了
+    assert not sc._alloy_down_check(FakeInfra(ALLOY_DOWN | {'up{job="alloy"}': 1}))
+
+
+def test_traffic_stop_is_safe_before_start():
+    from agent_learn.evals.infra import Traffic
+
+    Traffic("http://127.0.0.1:1").stop()  # 不应抛出 RuntimeError

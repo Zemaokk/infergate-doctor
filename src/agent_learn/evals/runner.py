@@ -175,17 +175,19 @@ def run_instance(
     infra.reset()
     infra.wait_ready()
 
-    traffic = Traffic(gateway_url) if scenario.traffic else None
-    if traffic:
-        traffic.start()
-        print(f"{tag} warmup {WARMUP_SECONDS}s", flush=True)
-        time.sleep(WARMUP_SECONDS)
-
     records: list[dict] = []
+    traffic = Traffic(gateway_url) if scenario.traffic else None
     try:
-        # 故障注入，然后等生效检查通过（不通过的实例作废，所有配置都不运行）
+        # 故障注入（预热前或预热后），然后等生效检查通过（不通过的实例作废，所有配置都不运行）
         try:
-            scenario.inject(infra)
+            if scenario.inject_at == "before_traffic":
+                scenario.inject(infra)
+            if traffic:
+                traffic.start()
+                print(f"{tag} warmup {WARMUP_SECONDS}s", flush=True)
+                time.sleep(WARMUP_SECONDS)
+            if scenario.inject_at == "after_warmup":
+                scenario.inject(infra)
             passed, waited = infra.wait_until(scenario.check, scenario.check_timeout)
             check = {"passed": passed, "waited": waited}
         except (RuntimeError, subprocess.CalledProcessError) as e:

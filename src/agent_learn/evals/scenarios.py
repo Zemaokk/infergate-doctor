@@ -36,6 +36,9 @@ class Scenario:
     # 注入后反复检查，直到通过或超过 check_timeout 秒；不通过的运行作废，不计分
     check: Callable[[Infra], bool] = field(default=lambda infra: True)
     check_timeout: int = 60
+    # 什么时候注入：默认预热之后；"before_traffic" 在开始发流量之前注入，
+    # 让整个预热期间都处在故障中（如 Alloy 停止后，预热的请求全都不会进日志）
+    inject_at: Literal["after_warmup", "before_traffic"] = "after_warmup"
     # 开发集用来做失败分析和调整；测试集只在里程碑时运行、只用来报分数，不针对它调整
     split: Literal["dev", "test"] = "dev"
 
@@ -128,6 +131,17 @@ def _recovered_check(infra: Infra) -> bool:
     return happened and recovered and no_user_impact
 
 
+def _alloy_down_check(infra: Infra) -> bool:
+    alloy_down = _equals(infra, 'container_running{service="alloy"}', 0) and _equals(
+        infra, 'up{job="alloy"}', 0
+    )
+    # Loki 最近 1 分钟没收到任何日志：Agent 查日志会得到空结果，而指标显示流量一直在
+    logs_stopped = _zero_or_absent(
+        infra, "sum(increase(loki_distributor_lines_received_total[1m]))"
+    )
+    return alloy_down and logs_stopped and _healthy_check(infra)
+
+
 def _stop_backend_b(infra: Infra) -> None:
     infra.docker("stop", "infergate-app-backend-b-1")
 
@@ -151,6 +165,10 @@ def _restart_backend_b(infra: Infra) -> None:
     if not seen:
         raise RuntimeError("gateway never marked backend-b unhealthy after stop")
     infra.docker("start", "infergate-app-backend-b-1")
+
+
+def _stop_alloy(infra: Infra) -> None:
+    infra.docker("stop", "infergate-observability-alloy-1")
 
 
 def _pause_backend_b(infra: Infra) -> None:
@@ -225,6 +243,23 @@ SCENARIOS: dict[str, Scenario] = {
                 components=frozenset({"backend-b"}),
             ),
             inject=_restart_backend_b,
+        ),
+        Scenario(
+            # 观测组件故障：日志采集停了，但用户侧完全正常。
+            # 设计意图是误导信号：日志里没有任何完成记录，指标却显示请求一直在成功。
+            # 观测故障不改变 verdict（部署约定），所以是 healthy + ongoing。
+            # 第一次运行时 Agent 只用指标就答对了，没有查日志，陷阱没被触发：
+            # 在「现在健康吗」这个问题下它更接近 L2；要求查日志的问题类型（R4）才能真正考察它
+            name="alloy_down",
+            check=_alloy_down_check,
+            expected=Expected(
+                verdict="healthy",
+                status="ongoing",
+                fault_type="observability_down",
+                components=frozenset({"alloy"}),
+            ),
+            inject=_stop_alloy,
+            inject_at="before_traffic",
         ),
         # 标准答案取 unknown：没有请求就没有业务证据。与 healthy 的"无需任何人处理"
         # 存在歧义，暂不改 verdict 的说明，留作检验 system prompt / skill 的对照。

@@ -151,4 +151,5 @@ class Traffic:
 
     def stop(self) -> None:
         self._stop.set()
-        self._thread.join(timeout=40)
+        if self._thread.ident is not None:  # 注入在发流量之前就失败时，线程从未启动
+            self._thread.join(timeout=40)
