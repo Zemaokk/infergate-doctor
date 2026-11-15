@@ -196,3 +196,13 @@ def test_traffic_pause_waits_for_in_flight_and_resume_continues():
     assert not tr._running.is_set()
     tr.resume()
     assert tr._running.is_set()
+
+
+def test_docker_output_is_hidden_and_errors_carry_it():
+    import pytest
+
+    from agent_learn.evals.infra import _run_quiet
+
+    _run_quiet(["sh", "-c", "echo noisy"])  # 成功时不打印（由 capture 吞掉）
+    with pytest.raises(RuntimeError, match="boom"):
+        _run_quiet(["sh", "-c", "echo boom >&2; exit 3"])

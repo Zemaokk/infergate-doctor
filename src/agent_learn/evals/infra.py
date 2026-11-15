@@ -30,6 +30,17 @@ SNAPSHOT_QUERIES = (
 EXPECTED_TARGETS = 7
 
 
+def _run_quiet(cmd: list[str]) -> None:
+    """运行 docker 命令但不打印它的输出（进度条、容器名）；失败时把输出放进异常信息里。"""
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        output = (result.stderr or result.stdout).strip()[-2000:]
+        # RuntimeError：运行器会把注入失败的实例记为作废，错误信息里带上 docker 的输出
+        raise RuntimeError(
+            f"{' '.join(cmd)} failed (exit {result.returncode}):\n{output}"
+        )
+
+
 class Infra:
     def __init__(
         self, infergate_dir: Path, prometheus_url: str, http_client: httpx2.Client
@@ -45,12 +56,10 @@ class Infra:
         self.traffic: Traffic | None = None
 
     def compose(self, compose_file: Path, *args: str) -> None:
-        subprocess.run(
-            ["docker", "compose", "-f", str(compose_file), *args], check=True
-        )
+        _run_quiet(["docker", "compose", "-f", str(compose_file), *args])
 
     def docker(self, *args: str) -> None:
-        subprocess.run(["docker", *args], check=True)
+        _run_quiet(["docker", *args])
 
     def container_running(self, name: str) -> bool:
         """直接问 Docker 容器是否在运行。Prometheus 本身停掉时，生效检查只能用它。"""
