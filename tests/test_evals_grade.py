@@ -129,3 +129,12 @@ def test_summary_groups_by_config():
     b = base | {"config": "b", "grade": grade(sub(verdict="healthy"), EXP)}
     rows = [line.split() for line in summarize([a, b]).splitlines()[1:]]
     assert [(r[0], r[8]) for r in rows] == [("a", "1/1"), ("b", "0/1")]
+
+
+def test_progress_line():
+    from agent_learn.evals.runner import progress_line
+
+    assert "0/4" in progress_line(0, 4, 0) and "--:--" in progress_line(0, 4, 0)
+    line = progress_line(1, 4, 600)  # 1 个实例用了 10 分钟，还剩 3 个
+    assert "1/4" in line and "剩余约 00:30:00" in line
+    assert line.count("█") + line.count("░") == 30

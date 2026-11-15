@@ -24,8 +24,13 @@ while [ ! -f "$dir/summary.txt" ]; do
     echo "agent-eval 进程已退出，但没有 summary.txt：请检查运行评估的那个终端" >&2
     exit 1
   fi
+  # 显示运行器写的进度（同一行刷新）
+  if [ -f "$dir/progress.txt" ]; then
+    printf "\r%s" "$(cat "$dir/progress.txt")"
+  fi
   sleep 20
 done
+echo
 
 if grep -q "check_only\": true" "$dir/args.json" 2>/dev/null; then
   checked=$(grep -c " checked " "$dir/summary.txt")

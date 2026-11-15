@@ -332,6 +332,21 @@ def regrade(out_dir: Path) -> str:
     return f"{changed} runs changed grade\n\n{summary}"
 
 
+def progress_line(done: int, total: int, elapsed: float, width: int = 30) -> str:
+    """进度条和预计完成时间：按已完成实例的平均耗时估算剩余时间。"""
+    filled = round(width * done / total) if total else width
+    bar = "█" * filled + "░" * (width - filled)
+    if done == 0:
+        eta = "--:--"
+        finish = "--:--"
+    else:
+        remaining = elapsed / done * (total - done)
+        eta = time.strftime("%H:%M:%S", time.gmtime(remaining))
+        finish = time.strftime("%H:%M", time.localtime(time.time() + remaining))
+    used = time.strftime("%H:%M:%S", time.gmtime(elapsed))
+    return f"[{bar}] {done}/{total}  已用 {used}  剩余约 {eta}  预计 {finish} 完成"
+
+
 def select_scenarios(names: list[str] | None, split: str) -> list[Scenario]:
     if names:
         return [SCENARIOS[n] for n in names]
@@ -400,6 +415,10 @@ def main() -> None:
     (out_dir / "traces").mkdir(parents=True)
     (out_dir / "args.json").write_text(json.dumps(vars(args)), encoding="utf-8")
     records: list[dict] = []
+    total = len(scenarios) * args.repeats
+    done = 0
+    started = time.monotonic()
+    print(progress_line(done, total, 0), flush=True)
     try:
         for scenario in scenarios:
             for i in range(1, args.repeats + 1):
@@ -409,6 +428,11 @@ def main() -> None:
                 records.extend(new)
                 with open(out_dir / "results.jsonl", "a", encoding="utf-8") as f:
                     f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in new)
+                done += 1
+                line = progress_line(done, total, time.monotonic() - started)
+                print(line, flush=True)
+                # 给 wait_eval.sh 看的进度
+                (out_dir / "progress.txt").write_text(line + "\n", encoding="utf-8")
     finally:
         rt.http_client.close()
 
