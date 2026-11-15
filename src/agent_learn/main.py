@@ -27,6 +27,15 @@ class AgentResult:
     submission: BaseModel | None = None
 
 
+TRACE_RESULT_LIMIT = 4000  # trace 里每个工具结果最多保留的字符数
+
+
+def _truncate(text: str, limit: int = TRACE_RESULT_LIMIT) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"...(truncated, {len(text) - limit} more chars)"
+
+
 SUBMISSION_REMINDER = "你还没有调用 submit_verdict。请调用它提交这次诊断的结论；报告已经写好的话，直接提交即可。"
 
 
@@ -164,7 +173,11 @@ def run_agent(
 
                         # 更新 tool.<name> 参数
                         span_tool_call.attributes.update(
-                            {"is_error": tool_result.is_error}
+                            {
+                                "is_error": tool_result.is_error,
+                                # 记录模型看到的工具结果，失败分析时才能区分"数据就是这样"和"读错了"
+                                "result": _truncate(tool_result.message["content"]),
+                            }
                         )
                         if tool_result.is_error:
                             span_tool_call.status = "ERROR"

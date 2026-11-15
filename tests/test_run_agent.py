@@ -409,3 +409,23 @@ def test_text_answer_ends_without_reminder_by_default():
     _, fake, t = run_with([text_response("最近没有失败的请求")])
     assert len(fake.calls) == 1
     assert t.spans[0].attributes["submission_reminded"] is False
+
+
+# trace 记录工具返回给模型的结果
+def test_tool_result_is_recorded_in_trace():
+    _, _, t = run_with(
+        [
+            tool_call_response("calculator", {"expression": "1+2"}, "call_calc"),
+            text_response("3"),
+        ]
+    )
+    span = spans_named(t.spans, name="tool.calculator")[0]
+    assert "3" in span.attributes["result"]
+
+
+def test_long_tool_result_is_truncated():
+    from agent_learn.main import TRACE_RESULT_LIMIT, _truncate
+
+    out = _truncate("x" * (TRACE_RESULT_LIMIT + 10))
+    assert out.startswith("x" * TRACE_RESULT_LIMIT)
+    assert out.endswith("(truncated, 10 more chars)")
