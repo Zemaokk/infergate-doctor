@@ -12,6 +12,20 @@ from pathlib import Path
 
 import httpx2
 
+# 先于 Prometheus 启动的观测组件（grafana 的 depends_on 包含 prometheus，所以用 --no-deps）
+OBS_BEFORE_PROMETHEUS = ("jaeger", "loki", "alloy", "grafana", "container-exporter")
+OBS_WARMUP_SECONDS = 15  # 等它们的 /metrics 能响应，Prometheus 第一次抓取就成功
+
+SNAPSHOT_QUERIES = (
+    "sum by (outcome, reason) (infergate_requests_total)",
+    "infergate_backend_healthy",
+    "min_over_time(infergate_backend_healthy[5m])",
+    'container_running{project="infergate-app"}',
+    'changes(container_started_at_seconds{project="infergate-app"}[5m])',
+    "up",
+    "min_over_time(up[5m])",
+)
+
 # prometheus.yaml 里的抓取目标数：infergate、prometheus、alloy、loki、jaeger、grafana、container-exporter
 EXPECTED_TARGETS = 7
 
@@ -27,6 +41,8 @@ class Infra:
                 raise FileNotFoundError(f"compose file not found: {f}")
         self.prometheus_url = prometheus_url
         self.http = http_client
+        # 当前实例的正常流量；运行器在注入前设置，注入函数可以用它暂停流量
+        self.traffic: Traffic | None = None
 
     def compose(self, compose_file: Path, *args: str) -> None:
         subprocess.run(
@@ -67,8 +83,13 @@ class Infra:
             self.docker("unpause", *paused)
         self.compose(self.app_compose, "down", "-v")
         self.compose(self.obs_compose, "down", "-v")
-        self.compose(self.obs_compose, "up", "-d")
+        # 启动顺序决定监控历史是否干净：Prometheus 最先启动的话，它会抓到网关和其他组件
+        # 还没起来时的 up=0，这段启动痕迹会留在 Agent 回看的 5 分钟窗口里。
+        # 所以先起应用并等它就绪，再起除 Prometheus 外的观测组件，最后起 Prometheus
         self.compose(self.app_compose, "up", "-d", "--wait")
+        self.compose(self.obs_compose, "up", "-d", "--no-deps", *OBS_BEFORE_PROMETHEUS)
+        time.sleep(OBS_WARMUP_SECONDS)
+        self.compose(self.obs_compose, "up", "-d", "--no-deps", "prometheus")
 
     def wait_ready(self, timeout: float = 120.0) -> None:
         """等到 Prometheus 的所有抓取目标都是 up=1。"""
@@ -88,6 +109,40 @@ class Infra:
                 last = f"{type(e).__name__}: {e}"
             time.sleep(2)
         raise TimeoutError(f"environment not ready after {timeout}s: {last}")
+
+    def history_is_clean(self, timeout: float = 30.0) -> bool:
+        """最近 5 分钟里所有抓取目标和容器都一直正常（没有启动痕迹）。
+
+        不干净时 Agent 回看历史会看到假的故障，这次运行要作废。
+        """
+        passed, _ = self.wait_until(
+            lambda i: (
+                i.value("min(min_over_time(up[5m]))") == 1
+                and i.value("min(min_over_time(container_running[5m]))") == 1
+            ),
+            timeout=timeout,
+        )
+        return passed
+
+    def snapshot(self) -> dict[str, list[str]]:
+        """生效检查不通过时记录的诊断快照：每条查询的结果按「标签=值」列出。"""
+        out: dict[str, list[str]] = {}
+        for query in SNAPSHOT_QUERIES:
+            try:
+                r = self.http.get(
+                    f"{self.prometheus_url}/api/v1/query", params={"query": query}
+                )
+                result = r.json()["data"]["result"]
+                out[query] = [
+                    ",".join(
+                        f"{k}={v}" for k, v in s["metric"].items() if k != "__name__"
+                    )
+                    + f" {s['value'][1]}"
+                    for s in result
+                ]
+            except (httpx2.HTTPError, KeyError, ValueError) as e:
+                out[query] = [f"error: {type(e).__name__}"]
+        return out
 
     def value(self, query: str) -> float | None:
         """执行一条 PromQL instant query，返回所有序列值之和；没有匹配的序列时返回 None。
@@ -140,6 +195,9 @@ class Traffic:
         self.prefix = f"{name}:" if name else ""
         self.status_counts: Counter[str] = Counter()  # 状态码的分布
         self._stop = threading.Event()
+        self._running = threading.Event()
+        self._running.set()
+        self._in_flight = threading.Lock()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
     def _loop(self) -> None:
@@ -147,29 +205,45 @@ class Traffic:
         with httpx2.Client(timeout=35.0) as client:
             stream = False
             while not self._stop.is_set():
+                self._running.wait()  # 暂停期间停在这里，不发新请求
+                if self._stop.is_set():
+                    break
                 kind = "stream" if stream else "json"
                 body = {
                     "model": "mock-model",
                     "messages": [{"role": "user", "content": "hello"}],
                     "stream": stream,
                 }
-                try:
-                    with client.stream(
-                        "POST", self.url, headers=self.headers, json=body
-                    ) as r:
-                        for _ in r.iter_bytes():
-                            pass
-                    self.status_counts[f"{self.prefix}{kind}:{r.status_code}"] += 1
-                except httpx2.TransportError as e:
-                    self.status_counts[f"{self.prefix}{kind}:{type(e).__name__}"] += 1
+                with self._in_flight:  # pause() 会等这个请求结束
+                    try:
+                        with client.stream(
+                            "POST", self.url, headers=self.headers, json=body
+                        ) as r:
+                            for _ in r.iter_bytes():
+                                pass
+                        self.status_counts[f"{self.prefix}{kind}:{r.status_code}"] += 1
+                    except httpx2.TransportError as e:
+                        self.status_counts[
+                            f"{self.prefix}{kind}:{type(e).__name__}"
+                        ] += 1
                 stream = not stream
                 self._stop.wait(self.interval)
 
     def start(self) -> None:
         self._thread.start()
 
+    def pause(self) -> None:
+        """不再发新请求，并等正在进行的请求结束后才返回。"""
+        self._running.clear()
+        with self._in_flight:
+            pass
+
+    def resume(self) -> None:
+        self._running.set()
+
     def stop(self) -> None:
         self._stop.set()
+        self._running.set()  # 暂停中的线程也要能退出
         if self._thread.ident is not None:  # 注入在发流量之前就失败时，线程从未启动
             self._thread.join(timeout=40)
 

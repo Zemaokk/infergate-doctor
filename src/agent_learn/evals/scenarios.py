@@ -7,6 +7,7 @@
 测试集（test）：10 个模板，只用 --check-only 验证注入，只在里程碑时运行 Agent、只用来报分数。
 """
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
@@ -16,7 +17,10 @@ from agent_learn.evals.infra import Flapper, Infra, Traffic
 # 所有场景问同一个问题：措辞随场景变化就等于泄题
 QUESTION = "现在 InferGate 健康吗？依据是什么？"
 
-GATEWAY_URL = "http://127.0.0.1:8000"  # 场景内部发的额外流量（突发、无 key）用它
+GATEWAY_URL = "http://127.0.0.1:8000"
+IN_FLIGHT_SECONDS = (
+    35  # 大于网关对后端的 30 秒读取超时  # 场景内部发的额外流量（突发、无 key）用它
+)
 
 APP = "infergate-app"
 OBS = "infergate-observability"
@@ -293,11 +297,24 @@ def _wait_for(infra: Infra, query: str, value: float, what: str) -> None:
 
 
 def _restart_backend_b(infra: Infra) -> None:
-    # 停掉 backend-b，等网关探测发现它不健康，再启动它。
-    # 故障要发生在 Agent 的 5 分钟窗口以内，所以停的时间不宜长
-    infra.docker("stop", _container(APP, "backend-b"))
-    _wait_for(infra, _probe("backend-b"), 0, "gateway never marked backend-b unhealthy")
-    infra.docker("start", _container(APP, "backend-b"))
+    # 停掉 backend-b，等网关探测发现它不健康，再启动它，等它重新健康。
+    # 故障要发生在 Agent 的 5 分钟窗口以内，所以停的时间不宜长。
+    # 停止时打到 backend-b 的请求会卡住 30 秒后以 502 结束（实测），那就不是"没有影响用户的
+    # 重启"了，所以这段时间暂停正常流量，恢复健康后再继续发
+    if infra.traffic:
+        infra.traffic.pause()
+    try:
+        infra.docker("stop", _container(APP, "backend-b"))
+        _wait_for(
+            infra, _probe("backend-b"), 0, "gateway never marked backend-b unhealthy"
+        )
+        infra.docker("start", _container(APP, "backend-b"))
+        _wait_for(infra, _probe("backend-b"), 1, "backend-b never became healthy again")
+    finally:
+        if infra.traffic:
+            infra.traffic.resume()
+    # 保险：万一仍有卡住的请求，等它结束、被计数后再做生效检查（有失败就作废）
+    time.sleep(IN_FLIGHT_SECONDS)
 
 
 def _pause_backend_b(infra: Infra) -> None:
@@ -336,7 +353,6 @@ def _stop_backend_b_and_alloy(infra: Infra) -> None:
 
 def _recover_b_then_pause_a(infra: Infra) -> None:
     _restart_backend_b(infra)
-    _wait_for(infra, _probe("backend-b"), 1, "backend-b never became healthy again")
     infra.docker("pause", _container(APP, "backend-a"))
 
 

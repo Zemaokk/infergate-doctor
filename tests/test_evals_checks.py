@@ -173,3 +173,26 @@ def test_gateway_restarted_needs_down_trace_and_current_up():
     }
     assert sc._gateway_restarted_check(FakeInfra(base))
     assert not sc._gateway_restarted_check(FakeInfra(base | {'up{job="infergate"}': 0}))
+
+
+def test_traffic_pause_waits_for_in_flight_and_resume_continues():
+    import threading
+    import time
+
+    from agent_learn.evals.infra import Traffic
+
+    tr = Traffic("http://127.0.0.1:1", interval=0.01)
+    done = threading.Event()
+
+    def hold():
+        with tr._in_flight:  # 模拟一个正在进行的请求
+            time.sleep(0.2)
+        done.set()
+
+    threading.Thread(target=hold).start()
+    time.sleep(0.05)
+    tr.pause()  # 应该等上面的"请求"结束才返回
+    assert done.is_set()
+    assert not tr._running.is_set()
+    tr.resume()
+    assert tr._running.is_set()

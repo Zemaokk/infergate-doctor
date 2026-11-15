@@ -179,9 +179,25 @@ def run_instance(
     print(f"{tag} reset", flush=True)
     infra.reset()
     infra.wait_ready()
+    if not infra.history_is_clean():
+        # 启动痕迹留在了 5 分钟窗口里：Agent 回看历史会看到假的故障，整个实例作废
+        print(f"{tag} VOID: startup gap in the 5m history", flush=True)
+        return [
+            {
+                "scenario": scenario.name,
+                "split": scenario.split,
+                "run": run_index,
+                "config": c.name if c else None,
+                "status": "void",
+                "check": {"passed": False, "waited": 0, "error": "startup gap"},
+                "traffic": {},
+            }
+            for c in (configs or [None])
+        ]
 
     records: list[dict] = []
     traffic = Traffic(gateway_url) if scenario.traffic else None
+    infra.traffic = traffic  # 注入函数需要时可以暂停正常流量
     cleanup = None  # 注入启动的后台线程（突发流量、flapping）的清理函数
     try:
         # 故障注入（预热前或预热后），然后等生效检查通过（不通过的实例作废，所有配置都不运行）
@@ -200,17 +216,21 @@ def run_instance(
             # 注入本身失败（如网关迟迟没发现故障）：作废这个实例，不中断整轮评估
             passed, check = False, {"passed": False, "waited": 0, "error": str(e)}
         if not passed:
+            check["snapshot"] = (
+                infra.snapshot()
+            )  # 作废时记下关键指标，看清是哪个条件没满足
             print(f"{tag} VOID: {check}", flush=True)
             records = [
                 {
                     "scenario": scenario.name,
                     "split": scenario.split,
                     "run": run_index,
-                    "config": c.name,
+                    "config": c.name if c else None,
                     "status": "void",
                     "check": check,
                 }
-                for c in configs
+                # --check-only 时 configs 为空，也要留下一条作废记录
+                for c in (configs or [None])
             ]
         elif not configs:
             # --check-only：只验证注入是否生效，不运行 Agent（可用于测试集，不会看到 Agent 的表现）
