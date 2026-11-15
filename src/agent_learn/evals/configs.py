@@ -42,11 +42,21 @@ PRINCIPLES_V1 = """诊断原则：
 1. 回看最近 5 分钟，而不只看当前值。瞬时值只说明此刻的状态；还要用 min_over_time、max_over_time、changes 等检查各组件的健康信号在窗口内有没有变化过，例如网关对后端的健康探测是否掉过、容器是否重启过。当前正常、但窗口内出过问题的，status 为 recovered，并按当时的故障填写 fault_type 和 components。
 2. 覆盖所有组件。下结论之前，先查看全部抓取目标的 up（包括观测组件）。观测组件的异常要写进答题卡的 fault_type 和 components，即使它不改变 verdict。"""
 
+# v2：v1 在开发集上让 recovered_incident 的 status 3/3 正确，但 verdict 0/3——
+# 它把"窗口内出过问题"也算进了 verdict。补一句：历史只决定 status，verdict 只看当前
+PRINCIPLES_V2 = PRINCIPLES_V1.replace(
+    "并按当时的故障填写 fault_type 和 components。",
+    "并按当时的故障填写 fault_type 和 components。"
+    "历史只决定 status；verdict 只按用户现在得到的服务和部署约定判断，"
+    "已经恢复的故障不会让 verdict 变差。",
+)
+
 
 CONFIGS: dict[str, AgentConfig] = {
     c.name: c
     for c in [
         AgentConfig(name="baseline"),
         AgentConfig(name="principles", instructions=PRINCIPLES_V1),
+        AgentConfig(name="principles_v2", instructions=PRINCIPLES_V2),
     ]
 }

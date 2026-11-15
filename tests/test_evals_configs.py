@@ -36,12 +36,15 @@ def test_select_scenarios_by_split_and_name():
 
 
 def test_principles_do_not_leak_test_set_knowledge():
-    from agent_learn.evals.configs import PRINCIPLES_V1
+    from agent_learn.evals.configs import PRINCIPLES_V1, PRINCIPLES_V2
 
     # 原则只能从开发集总结：不能出现测试集场景的名字
     test_names = [s.name for s in SCENARIOS.values() if s.split == "test"]
     for name in test_names:
         assert name not in PRINCIPLES_V1
+        assert name not in PRINCIPLES_V2
+    assert PRINCIPLES_V2 != PRINCIPLES_V1  # replace 确实生效了
+    assert "verdict 只按用户现在得到的服务" in PRINCIPLES_V2
     c = CONFIGS["principles"]
     assert c.system_prompt().startswith(SYSTEM_PROMPT)
     assert c.model is None and c.tools is None  # 只改指令这一个变量
