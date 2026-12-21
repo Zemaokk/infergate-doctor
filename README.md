@@ -1,4 +1,4 @@
-# agent-learn
+# infergate-doctor
 
 A hand-written LLM agent that diagnoses faults in [InferGate](https://github.com/Zemaokk/infergate), an LLM inference gateway. It uses read-only tools to query Prometheus, Loki and Jaeger, then submits a structured verdict: is the system healthy, and where is the fault?
 

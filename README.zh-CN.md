@@ -1,4 +1,4 @@
-# InferGate 故障诊断 Agent
+# infergate-doctor：InferGate 故障诊断 Agent
 
 一个从零手写的 LLM Agent：通过只读工具查询 Prometheus、Loki、Jaeger，判断推理网关 [InferGate](https://github.com/Zemaokk/infergate) 是否健康、故障出在哪里，并提交结构化的诊断结论。
 
