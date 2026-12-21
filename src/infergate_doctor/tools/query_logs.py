@@ -4,9 +4,9 @@ import json
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from agent_learn.tools.base import Tool
-from agent_learn.tools.query_prometheus import _label_prefixes
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.base import Tool
+from infergate_doctor.tools.query_prometheus import _label_prefixes
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 MAX_LINES = 50  # 返回多少行由 harness 决定，不交给模型
 MAX_SINCE_SECONDS = 6 * 3600

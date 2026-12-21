@@ -13,7 +13,7 @@ Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
 ```bash
 cp .env.example .env   # set APIKEY, BASEURL, MODEL (any OpenAI-compatible API)
 uv sync
-uv run agent-learn     # run the diagnosis agent
+uv run infergate-doctor     # run the diagnosis agent
 uv run pytest          # run the tests
 ```
 
@@ -25,8 +25,8 @@ INFERGATE_DIR=~/projects/infergate uv run agent-eval --split dev --configs basel
 
 ## Layout
 
-- `src/agent_learn/` - agent loop, prompts, tools, tracing
-- `src/agent_learn/tools/` - Prometheus / Loki / Jaeger queries, calculator, `submit_verdict`
-- `src/agent_learn/evals/` - fault scenarios, runner, grading
+- `src/infergate_doctor/` - agent loop, prompts, tools, tracing
+- `src/infergate_doctor/tools/` - Prometheus / Loki / Jaeger queries, calculator, `submit_verdict`
+- `src/infergate_doctor/evals/` - fault scenarios, runner, grading
 - `tests/` - unit tests with recorded fixtures
 - `README.zh-CN.md` - full write-up in Chinese (architecture, evaluation design, results)

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from openai import pydantic_function_tool
 from pydantic import BaseModel
 
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 
 @dataclass(frozen=True)

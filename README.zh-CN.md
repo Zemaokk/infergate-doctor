@@ -108,7 +108,7 @@ flowchart TB
 ## 目录
 
 ```
-src/agent_learn/
+src/infergate_doctor/
   main.py              Agent 循环、AgentResult、交卷提醒、命令行入口
   prompts.py           system prompt：交卷规则 + 部署约定（固定部分）
   tracing.py           Span / Tracer
@@ -139,7 +139,7 @@ cp .env.example .env   # 填写下面的变量
 
 ```bash
 # 问一次 Agent
-uv run agent-learn
+uv run infergate-doctor
 
 # 只验证注入是否生效，不运行 Agent
 INFERGATE_DIR=~/projects/infergate uv run agent-eval --split test --check-only

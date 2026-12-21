@@ -5,8 +5,8 @@ from typing import Any, Literal
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_learn.tools.base import Tool
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.base import Tool
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 # 未加入 REGISTRY。
 

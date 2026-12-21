@@ -8,8 +8,8 @@
 
 from dataclasses import dataclass
 
-import agent_learn.tools
-from agent_learn.prompts import SYSTEM_PROMPT
+import infergate_doctor.tools
+from infergate_doctor.prompts import SYSTEM_PROMPT
 
 
 @dataclass(frozen=True)
@@ -25,7 +25,7 @@ class AgentConfig:
         return f"{SYSTEM_PROMPT}\n\n{self.instructions}"
 
     def registry(self) -> dict:
-        all_tools = agent_learn.tools.REGISTRY
+        all_tools = infergate_doctor.tools.REGISTRY
         if self.tools is None:
             return all_tools
         missing = set(self.tools) - set(all_tools)

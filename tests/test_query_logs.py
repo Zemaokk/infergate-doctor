@@ -9,14 +9,14 @@ import pytest
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
 from pydantic import ValidationError
 
-from agent_learn.tools.query_logs import (
+from infergate_doctor.tools.query_logs import (
     QUERY_LOGS,
     LogQueryInput,
     format_log_metrics,
     format_streams,
 )
-from agent_learn.tools.run_tool_call import run_tool_call
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.run_tool_call import run_tool_call
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 FIXTURES = Path(__file__).parent / "fixtures"
 STREAMS_BODY = json.loads((FIXTURES / "loki_streams.json").read_text())

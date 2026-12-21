@@ -2,8 +2,8 @@ import re
 
 import pytest
 
-import agent_learn.tracing as tracing
-from agent_learn.tracing import Tracer, trace_filename
+import infergate_doctor.tracing as tracing
+from infergate_doctor.tracing import Tracer, trace_filename
 
 
 def test_parent_child_span():

@@ -10,11 +10,11 @@ from dotenv import load_dotenv
 from openai import APIError, OpenAI
 from pydantic import BaseModel
 
-import agent_learn.tools
-from agent_learn.prompts import SYSTEM_PROMPT
-from agent_learn.tools.run_tool_call import run_tool_call
-from agent_learn.tools.tool_use_context import ToolUseContext
-from agent_learn.tracing import Tracer, trace_filename
+import infergate_doctor.tools
+from infergate_doctor.prompts import SYSTEM_PROMPT
+from infergate_doctor.tools.run_tool_call import run_tool_call
+from infergate_doctor.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tracing import Tracer, trace_filename
 
 
 @dataclass(frozen=True)
@@ -278,7 +278,7 @@ def main():
             question="现在 InferGate 健康吗？依据是什么？",
             client=client,
             model=model,
-            registry=agent_learn.tools.REGISTRY,
+            registry=infergate_doctor.tools.REGISTRY,
             tracer=tracer,
             context=context,
             max_steps=max_steps,

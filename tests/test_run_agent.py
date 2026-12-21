@@ -4,10 +4,10 @@ import types
 
 from openai.types.chat import ChatCompletion
 
-import agent_learn.tools
-from agent_learn.main import run_agent
-from agent_learn.tools.tool_use_context import ToolUseContext
-from agent_learn.tracing import Span, Tracer
+import infergate_doctor.tools
+from infergate_doctor.main import run_agent
+from infergate_doctor.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tracing import Span, Tracer
 
 
 def tool_call_response(name: str, arguments: dict, call_id: str) -> ChatCompletion:
@@ -124,7 +124,7 @@ def test_normal_path():
         question="1+2等于几",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=t,
         context=ToolUseContext(),
     )
@@ -174,7 +174,7 @@ def test_max_step():
         question="1+2等于几",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=t,
         context=ToolUseContext(),
         max_steps=2,
@@ -204,7 +204,7 @@ def test_api_length():
         question="1+2等于几",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=t,
         context=ToolUseContext(),
     )
@@ -237,7 +237,7 @@ def test_tool_error_does_not_fail_agent():
         question="用一个不存在的工具",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=t,
         context=ToolUseContext(),
     )
@@ -283,7 +283,7 @@ def run_with(responses: list[ChatCompletion]):
         question="InferGate 健康吗",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=t,
         context=ToolUseContext(),
     )
@@ -333,7 +333,7 @@ def test_no_submission_before_max_steps():
         question="InferGate 健康吗",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=Tracer(),
         context=ToolUseContext(),
         max_steps=2,
@@ -351,7 +351,7 @@ def test_system_prompt_goes_first():
         question="q",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=Tracer(),
         context=ToolUseContext(),
         system_prompt="sys",
@@ -369,7 +369,7 @@ def run_requiring_submission(responses: list[ChatCompletion]):
         question="InferGate 健康吗",
         client=client,
         model="gpt-6-astra",
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         tracer=t,
         context=ToolUseContext(),
         require_submission=True,
@@ -424,7 +424,7 @@ def test_tool_result_is_recorded_in_trace():
 
 
 def test_long_tool_result_is_truncated():
-    from agent_learn.main import TRACE_RESULT_LIMIT, _truncate
+    from infergate_doctor.main import TRACE_RESULT_LIMIT, _truncate
 
     out = _truncate("x" * (TRACE_RESULT_LIMIT + 10))
     assert out.startswith("x" * TRACE_RESULT_LIMIT)

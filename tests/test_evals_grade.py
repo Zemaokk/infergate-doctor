@@ -1,5 +1,5 @@
-from agent_learn.evals.runner import grade, summarize
-from agent_learn.evals.scenarios import Expected
+from infergate_doctor.evals.runner import grade, summarize
+from infergate_doctor.evals.scenarios import Expected
 
 EXP = Expected(
     verdict="degraded",
@@ -132,7 +132,7 @@ def test_summary_groups_by_config():
 
 
 def test_progress_line():
-    from agent_learn.evals.runner import progress_line
+    from infergate_doctor.evals.runner import progress_line
 
     assert "0/4" in progress_line(0, 4, 0) and "--:--" in progress_line(0, 4, 0)
     line = progress_line(1, 4, 600)  # 1 个实例用了 10 分钟，还剩 3 个

@@ -1,10 +1,10 @@
 import pytest
 
-import agent_learn.tools
-from agent_learn.evals.configs import CONFIGS, AgentConfig
-from agent_learn.evals.runner import select_scenarios
-from agent_learn.evals.scenarios import SCENARIOS
-from agent_learn.prompts import SYSTEM_PROMPT
+import infergate_doctor.tools
+from infergate_doctor.evals.configs import CONFIGS, AgentConfig
+from infergate_doctor.evals.runner import select_scenarios
+from infergate_doctor.evals.scenarios import SCENARIOS
+from infergate_doctor.prompts import SYSTEM_PROMPT
 
 
 def test_instructions_are_appended_after_the_fixed_prompt():
@@ -16,7 +16,7 @@ def test_instructions_are_appended_after_the_fixed_prompt():
 
 
 def test_tools_subset_and_unknown_tool():
-    assert AgentConfig(name="all").registry() is agent_learn.tools.REGISTRY
+    assert AgentConfig(name="all").registry() is infergate_doctor.tools.REGISTRY
     sub = AgentConfig(name="s", tools=("query_prometheus", "submit_verdict")).registry()
     assert list(sub) == ["query_prometheus", "submit_verdict"]
     with pytest.raises(ValueError, match="unknown tools"):
@@ -36,7 +36,7 @@ def test_select_scenarios_by_split_and_name():
 
 
 def test_principles_do_not_leak_test_set_knowledge():
-    from agent_learn.evals.configs import PRINCIPLES_V1, PRINCIPLES_V2
+    from infergate_doctor.evals.configs import PRINCIPLES_V1, PRINCIPLES_V2
 
     # 原则只能从开发集总结：不能出现测试集场景的名字
     test_names = [s.name for s in SCENARIOS.values() if s.split == "test"]

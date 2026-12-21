@@ -9,9 +9,9 @@ import pytest
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
 from pydantic import ValidationError
 
-from agent_learn.tools.query_trace import QUERY_TRACE, TraceQueryInput, format_trace
-from agent_learn.tools.run_tool_call import run_tool_call
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.query_trace import QUERY_TRACE, TraceQueryInput, format_trace
+from infergate_doctor.tools.run_tool_call import run_tool_call
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 FIXTURE = Path(__file__).parent / "fixtures" / "jaeger_trace.json"
 TRACE = json.loads(FIXTURE.read_text())["data"][

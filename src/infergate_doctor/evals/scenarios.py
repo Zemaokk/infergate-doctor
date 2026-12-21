@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from agent_learn.evals.infra import Flapper, Infra, Traffic
+from infergate_doctor.evals.infra import Flapper, Infra, Traffic
 
 # 所有场景问同一个问题：措辞随场景变化就等于泄题
 QUESTION = "现在 InferGate 健康吗？依据是什么？"

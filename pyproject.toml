@@ -1,5 +1,5 @@
 [project]
-name = "agent-learn"
+name = "infergate-doctor"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -18,8 +18,8 @@ dependencies = [
 ]
 
 [project.scripts]
-agent-learn = "agent_learn.main:main"
-agent-eval = "agent_learn.evals.runner:main"
+infergate-doctor = "infergate_doctor.main:main"
+agent-eval = "infergate_doctor.evals.runner:main"
 
 [build-system]
 requires = ["uv_build>=0.12.2,<0.13.0"]

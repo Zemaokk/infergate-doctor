@@ -10,14 +10,14 @@ import httpx2
 import pytest
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
 
-from agent_learn.tools.query_prometheus import (
+from infergate_doctor.tools.query_prometheus import (
     QUERY_PROMETHEUS,
     format_matrix,
     format_scalar,
     format_vector,
 )
-from agent_learn.tools.run_tool_call import run_tool_call
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.run_tool_call import run_tool_call
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 TS = 1793845755.171
 

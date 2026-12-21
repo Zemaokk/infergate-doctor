@@ -1,6 +1,6 @@
 """生效检查的逻辑：用假的 Infra（查询 → 值的表）代替真实 Prometheus。"""
 
-from agent_learn.evals import scenarios as sc
+from infergate_doctor.evals import scenarios as sc
 
 
 class FakeInfra:
@@ -109,7 +109,7 @@ def test_alloy_down_needs_logs_stopped_and_users_fine():
 
 
 def test_traffic_stop_is_safe_before_start():
-    from agent_learn.evals.infra import Traffic
+    from infergate_doctor.evals.infra import Traffic
 
     Traffic("http://127.0.0.1:1").stop()  # 不应抛出 RuntimeError
 
@@ -124,7 +124,7 @@ def test_splits_and_difficulty():
 def test_expected_answers_fit_the_answer_sheet():
     from typing import get_args
 
-    from agent_learn.tools import submit_verdict as sv
+    from infergate_doctor.tools import submit_verdict as sv
 
     for s in sc.SCENARIOS.values():
         e = s.expected
@@ -179,7 +179,7 @@ def test_traffic_pause_waits_for_in_flight_and_resume_continues():
     import threading
     import time
 
-    from agent_learn.evals.infra import Traffic
+    from infergate_doctor.evals.infra import Traffic
 
     tr = Traffic("http://127.0.0.1:1", interval=0.01)
     done = threading.Event()
@@ -201,7 +201,7 @@ def test_traffic_pause_waits_for_in_flight_and_resume_continues():
 def test_docker_output_is_hidden_and_errors_carry_it():
     import pytest
 
-    from agent_learn.evals.infra import _run_quiet
+    from infergate_doctor.evals.infra import _run_quiet
 
     _run_quiet(["sh", "-c", "echo noisy"])  # 成功时不打印（由 capture 吞掉）
     with pytest.raises(RuntimeError, match="boom"):

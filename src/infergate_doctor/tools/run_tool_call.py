@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from openai.types.chat import ChatCompletionMessageFunctionToolCall as ToolCall
 from pydantic import BaseModel, ValidationError
 
-from agent_learn.tools.base import Tool
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.base import Tool
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 
 @dataclass(frozen=True)

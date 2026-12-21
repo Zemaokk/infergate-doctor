@@ -3,7 +3,7 @@
 一个实例的流程：重置 → 等待就绪 → 预热 → 注入 → 等生效检查通过 → 依次运行各配置 → 打分。
 同一次故障下比较不同配置（配对比较），也省掉了重复的重置、预热和等待。
 
-用法（在 agent-learn 目录下，需要能操作 Docker）：
+用法（在 infergate-doctor 目录下，需要能操作 Docker）：
     INFERGATE_DIR=/path/to/infergate uv run agent-eval --split dev --configs baseline --repeats 1
 结果写到 eval-results/<时间>/：每次 Agent 运行一行 results.jsonl，trace 在 traces/ 下。
 """
@@ -19,11 +19,11 @@ from pathlib import Path
 
 from openai import APIError
 
-from agent_learn.evals.configs import CONFIGS, AgentConfig
-from agent_learn.evals.infra import Infra, Traffic
-from agent_learn.evals.scenarios import QUESTION, SCENARIOS, Expected, Scenario
-from agent_learn.main import Runtime, build_runtime, run_agent
-from agent_learn.tracing import Tracer
+from infergate_doctor.evals.configs import CONFIGS, AgentConfig
+from infergate_doctor.evals.infra import Infra, Traffic
+from infergate_doctor.evals.scenarios import QUESTION, SCENARIOS, Expected, Scenario
+from infergate_doctor.main import Runtime, build_runtime, run_agent
+from infergate_doctor.tracing import Tracer
 
 WARMUP_SECONDS = 60  # 先让成功请求的序列存在，并给 rate() 攒够样本
 MAX_STEPS = 10  # 所有配置相同：预算一样，比较才公平

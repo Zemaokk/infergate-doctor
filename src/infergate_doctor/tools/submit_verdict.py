@@ -2,8 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_learn.tools.base import Tool
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.base import Tool
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 # 每个枚举值都要对应一个能实际注入的评估场景；没有场景的值（如网络层故障）先不加，
 # 否则永远测不到，还多给模型一个选错的机会。

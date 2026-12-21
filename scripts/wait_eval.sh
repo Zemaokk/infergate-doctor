@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 等一次 agent-eval 运行结束，然后用 macOS 通知提醒。
-# 用法（在 agent-learn 目录下，另开一个终端）：
+# 用法（在 infergate-doctor 目录下，另开一个终端）：
 #   ./scripts/wait_eval.sh                       # 等最新的那次运行
 #   ./scripts/wait_eval.sh eval-results/<时间>   # 等指定的那次运行
 set -u

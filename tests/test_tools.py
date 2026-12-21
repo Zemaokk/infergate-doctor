@@ -4,9 +4,9 @@ import inspect
 
 import pytest
 
-import agent_learn.tools
+import infergate_doctor.tools
 
-TOOLS = list(agent_learn.tools.REGISTRY.values())
+TOOLS = list(infergate_doctor.tools.REGISTRY.values())
 
 
 @pytest.mark.parametrize("tool", TOOLS, ids=[t.name for t in TOOLS])
@@ -24,5 +24,5 @@ def test_fn_takes_params_and_context(tool):
 
 
 def test_registry_keys_match_tool_names():
-    for name, tool in agent_learn.tools.REGISTRY.items():
+    for name, tool in infergate_doctor.tools.REGISTRY.items():
         assert name == tool.name

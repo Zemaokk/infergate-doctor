@@ -3,8 +3,8 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_learn.tools.base import Tool
-from agent_learn.tools.tool_use_context import ToolUseContext
+from infergate_doctor.tools.base import Tool
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 
 class CurrentTimeInput(BaseModel):

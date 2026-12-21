@@ -9,10 +9,10 @@ import pytest
 from openai.types.chat import ChatCompletionMessageFunctionToolCall
 from pydantic import BaseModel
 
-import agent_learn.tools
-from agent_learn.tools.base import Tool
-from agent_learn.tools.run_tool_call import run_tool_call
-from agent_learn.tools.tool_use_context import ToolUseContext
+import infergate_doctor.tools
+from infergate_doctor.tools.base import Tool
+from infergate_doctor.tools.run_tool_call import run_tool_call
+from infergate_doctor.tools.tool_use_context import ToolUseContext
 
 
 CTX = ToolUseContext()  # 计算器和时间工具不需要外部依赖
@@ -45,7 +45,7 @@ def assert_is_tool_message(msg: dict, call_id: str) -> None:
 def test_normal_tool_call():
     tool_result = run_tool_call(
         make_call("calculator", '{"expression": "1+2"}', "call_ok"),
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         context=CTX,
     )
     assert_is_tool_message(tool_result.message, "call_ok")
@@ -65,7 +65,7 @@ def test_real_sdk_shape():
     )
     tool_result = run_tool_call(
         sdk_call,
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         context=CTX,
     )
     assert_is_tool_message(tool_result.message, "call_sdk")
@@ -77,7 +77,7 @@ def test_real_sdk_shape():
 def test_negative_number_supported():
     tool_result = run_tool_call(
         make_call("calculator", '{"expression": "-3 * 2"}'),
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         context=CTX,
     )
     assert tool_result.message["content"] == "result is -6"
@@ -107,7 +107,7 @@ def test_negative_number_supported():
 def test_error_paths_return_error_message(name, arguments):
     tool_result = run_tool_call(
         make_call(name, arguments, "call_err"),
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         context=CTX,
     )
     assert_is_tool_message(tool_result.message, "call_err")
@@ -119,7 +119,7 @@ def test_error_paths_return_error_message(name, arguments):
 def test_unknown_tool_names_the_tool():
     tool_result = run_tool_call(
         make_call("unknown_tool", "{}"),
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         context=CTX,
     )
     assert "unknown_tool" in tool_result.message["content"]
@@ -178,7 +178,7 @@ def test_validation_error_names_the_field_without_doc_url():
     """参数错误时，模型应看到是哪个字段出了问题，而不是一段文档链接。"""
     tool_result = run_tool_call(
         make_call("calculator", '{"expr": "1+2"}'),
-        registry=agent_learn.tools.REGISTRY,
+        registry=infergate_doctor.tools.REGISTRY,
         context=CTX,
     )
     content = tool_result.message["content"]
